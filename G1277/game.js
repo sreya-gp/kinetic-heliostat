@@ -1298,6 +1298,8 @@
 
     sound.playTick(deltaSteps > 0 ? 540 : 480);
     spawnSparks(m.x, m.y, '#ffe88a', 5, 42);
+    computeOptics();
+    syncObjectStates();
     registerAction(2.0, 5.8, 4.2);
   }
 
@@ -1311,6 +1313,8 @@
     m.targetAngle = normalizeAngle(snapped);
     m.recoil = 0.4;
     sound.playTick(510, 0.032);
+    computeOptics();
+    syncObjectStates();
     if (!skipAction) registerAction(1.8, 5.2, 3.6);
     return true;
   }
@@ -2971,11 +2975,23 @@
       ctx.lineWidth = 1.8;
       ctx.stroke();
 
-      // Label pill reflecting state
+      // Label pill reflecting state (+ live adjustable angle indicator on selected mirror)
       ctx.font = '700 8.5px Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = isCompleted ? '#9c6306' : isSelected ? '#0e756b' : '#4a3d29';
       ctx.fillText(isCompleted ? `${m.label} ✓` : m.label, 0, 18);
+
+      if (isSelected) {
+        // Adjustable angle arc & live degree indicator
+        ctx.beginPath();
+        ctx.arc(0, 0, MIRROR_HALF_LEN + 10, 0, m.angle);
+        ctx.strokeStyle = 'rgba(25, 194, 178, 0.55)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.font = '700 8px Consolas, monospace';
+        ctx.fillStyle = '#0e756b';
+        ctx.fillText(degLabel(m.targetAngle), 0, -MIRROR_HALF_LEN - 10);
+      }
 
       ctx.restore();
     }
