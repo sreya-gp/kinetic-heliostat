@@ -42,6 +42,19 @@
     }
   }
 
+  // Mechanical pylon obstacles dividing the upper and lower rail lanes
+  const OBSTACLE_NODES = Object.freeze([
+    Object.freeze({ gx: 0, gy: -2, label: 'P1' }),
+    Object.freeze({ gx: 0, gy: 2, label: 'P2' }),
+  ]);
+
+  function isObstacleNode(gx, gy) {
+    for (let i = 0; i < OBSTACLE_NODES.length; i++) {
+      if (OBSTACLE_NODES[i].gx === gx && OBSTACLE_NODES[i].gy === gy) return true;
+    }
+    return false;
+  }
+
   function hasNode(gx, gy) {
     return NODE_SET.has(`${gx},${gy}`);
   }
@@ -1136,6 +1149,7 @@
 
   function canOccupyNode(gx, gy, ignoreId = -1) {
     if (!hasNode(gx, gy)) return { ok: false, reason: 'RAIL STOP REACHED' };
+    if (isObstacleNode(gx, gy)) return { ok: false, reason: 'BLOCKED BY MECHANICAL PYLON' };
     if (mirrorAt(gx, gy, ignoreId)) return { ok: false, reason: 'CARRIAGE BLOCKED BY MOUNT' };
     const pos = nodeToWorld(gx, gy);
     if (collectorCollisionAt(pos.x, pos.y)) {
@@ -2574,6 +2588,45 @@
         ctx.lineTo(p2.x, p2.y);
         ctx.stroke();
       }
+    }
+
+    // Split mechanical lane dividers
+    ctx.save();
+    ctx.strokeStyle = 'rgba(122, 87, 34, 0.22)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(-GRID_SPACING * 2.1, -GRID_SPACING * 0.5);
+    ctx.lineTo(GRID_SPACING * 2.1, -GRID_SPACING * 0.5);
+    ctx.moveTo(-GRID_SPACING * 2.1, GRID_SPACING * 0.5);
+    ctx.lineTo(GRID_SPACING * 2.1, GRID_SPACING * 0.5);
+    ctx.stroke();
+    ctx.restore();
+
+    // Mechanical pylon obstacles with rotating mini-gears
+    for (let i = 0; i < OBSTACLE_NODES.length; i++) {
+      const ob = OBSTACLE_NODES[i];
+      const op = nodeToWorld(ob.gx, ob.gy);
+      ctx.save();
+      ctx.translate(op.x, op.y);
+      ctx.rotate(state.flywheelAngle * (i === 0 ? 0.8 : -0.8));
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.fillStyle = '#2c353a';
+      ctx.fill();
+      ctx.strokeStyle = '#c4923e';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      for (let t = 0; t < 6; t++) {
+        const ta = (t / 6) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ta) * 5, Math.sin(ta) * 5);
+        ctx.lineTo(Math.cos(ta) * 12, Math.sin(ta) * 12);
+        ctx.strokeStyle = '#e5c174';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Lattice sockets with distinct idle / selected / completed states
