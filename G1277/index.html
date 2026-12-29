@@ -78,6 +78,7 @@
         <div class="icon-actions">
           <button id="mute-btn" class="icon-btn" type="button" title="Toggle sound (M)"
             aria-label="Toggle sound">♪</button>
+          <button id="pause-btn" class="icon-btn" type="button" title="Pause menu (P / Esc)" aria-label="Pause menu">❚❚</button>
           <button id="reset-hud-btn" class="retry-chip" type="button" title="Retry run (R)" aria-label="Retry run">↺
             RETRY</button>
         </div>
@@ -127,10 +128,48 @@
               </div>
             </div>
 
-            <button id="start-btn" class="primary-btn" type="button">
-              <span>START HELIOSTAT</span>
-              <span class="btn-arrow">→</span>
-            </button>
+            <div class="level-select" role="group" aria-label="Level selection">
+              <button class="level-btn active" type="button" data-level="1">LEVEL 1 · TUTORIAL</button>
+              <button class="level-btn" type="button" data-level="2">LEVEL 2 · FULL CYCLE</button>
+            </div>
+
+            <div class="overlay-actions">
+              <button id="start-btn" class="primary-btn" type="button">
+                <span>START HELIOSTAT</span>
+                <span class="btn-arrow">→</span>
+              </button>
+              <button id="open-instructions-btn" class="secondary-btn" type="button">INSTRUCTIONS</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Instruction Screen Overlay -->
+        <section id="instructions-overlay" class="overlay hidden" aria-label="Instruction screen">
+          <div class="panel-card">
+            <div class="panel-kicker">FIELD MANUAL</div>
+            <h2 class="panel-title">How To Operate</h2>
+            <p class="panel-subtitle">
+              1. Pick a mirror (<kbd>1–4</kbd> or click) and rotate (<kbd>A/D</kbd> or <kbd>T</kbd> bisect aim) to bounce sunlight onto moving collectors.<br />
+              2. Watch the right Wind Forecast; hit <kbd>C</kbd> or click the central flywheel to sustain momentum before gust lulls stall you.<br />
+              3. Every <strong>5th action</strong> rotates gravity <strong>90° CW</strong>; clamp up to 2 mounts with <kbd>Space</kbd> or the Gravity Dial.
+            </p>
+            <div class="overlay-actions">
+              <button id="close-instructions-btn" class="primary-btn" type="button">BACK TO MENU</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Pause Menu Overlay -->
+        <section id="pause-overlay" class="overlay hidden" aria-label="Pause menu">
+          <div class="panel-card">
+            <div class="panel-kicker">SYSTEM PAUSED</div>
+            <h2 class="panel-title">Heliostat Paused</h2>
+            <p class="panel-subtitle">Take a breather or adjust your strategy before resuming the solar cycle.</p>
+            <div class="overlay-actions">
+              <button id="resume-btn" class="primary-btn" type="button">RESUME</button>
+              <button id="pause-restart-btn" class="secondary-btn" type="button">RESTART</button>
+              <button id="pause-menu-btn" class="secondary-btn" type="button">MAIN MENU</button>
+            </div>
           </div>
         </section>
 
@@ -168,10 +207,13 @@
               </div>
             </div>
 
-            <button id="restart-btn" class="primary-btn" type="button">
-              <span>RETRY RUN</span>
-              <span class="btn-arrow">↺</span>
-            </button>
+            <div class="overlay-actions">
+              <button id="restart-btn" class="primary-btn" type="button">
+                <span>RETRY RUN</span>
+                <span class="btn-arrow">↺</span>
+              </button>
+              <button id="end-menu-btn" class="secondary-btn" type="button">MAIN MENU</button>
+            </div>
           </div>
         </section>
       </div>

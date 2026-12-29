@@ -276,10 +276,20 @@
     pips: Array.from(document.querySelectorAll('#action-pips .pip')),
     toast: document.getElementById('toast-banner'),
     muteBtn: document.getElementById('mute-btn'),
+    pauseBtn: document.getElementById('pause-btn'),
     resetHudBtn: document.getElementById('reset-hud-btn'),
     startOverlay: document.getElementById('start-overlay'),
     startBtn: document.getElementById('start-btn'),
+    openInstructionsBtn: document.getElementById('open-instructions-btn'),
+    instructionsOverlay: document.getElementById('instructions-overlay'),
+    closeInstructionsBtn: document.getElementById('close-instructions-btn'),
+    pauseOverlay: document.getElementById('pause-overlay'),
+    resumeBtn: document.getElementById('resume-btn'),
+    pauseRestartBtn: document.getElementById('pause-restart-btn'),
+    pauseMenuBtn: document.getElementById('pause-menu-btn'),
     endOverlay: document.getElementById('end-overlay'),
+    endMenuBtn: document.getElementById('end-menu-btn'),
+    levelBtns: Array.from(document.querySelectorAll('.level-btn[data-level]')),
     endKicker: document.getElementById('end-kicker'),
     endTitle: document.getElementById('end-title'),
     endSubtitle: document.getElementById('end-subtitle'),
@@ -311,7 +321,8 @@
   // Game State
   // ---------------------------------------------------------------------------
   const state = {
-    mode: 'title',
+    mode: 'title', // 'title' | 'playing' | 'paused' | 'won' | 'lost'
+    selectedLevel: 1,
     elapsed: 0,
     idleTime: 0,
     dayProgress: 0,
@@ -853,16 +864,18 @@
     state.screenShake = 0;
     state.shiftFlash = 0;
     state.sparks = [];
+    const skipTutorial = toMode === 'playing' && state.selectedLevel === 2;
     state.tutorial = {
-      active: true,
-      interactedM1: false,
-      hintVisible: true,
-      hazardsActive: false,
+      active: !skipTutorial,
+      interactedM1: skipTutorial,
+      hintVisible: !skipTutorial,
+      hazardsActive: skipTutorial,
       litHold: 0,
-      completedAt: null,
+      completedAt: skipTutorial ? 0 : null,
     };
     state.mirrors = createInitialMirrors();
     state.collectors = createInitialCollectors();
+    if (skipTutorial) state.collectors[0].swingAmp = 0.42;
     state.sockets = createInitialSockets();
     state.crankHub = createInitialCrankHub();
     state.gravityDial = createInitialGravityDial();
@@ -871,6 +884,9 @@
     syncObjectStates();
     syncHUD(true);
 
+    if (ui.pauseOverlay) ui.pauseOverlay.classList.add('hidden');
+    if (ui.instructionsOverlay) ui.instructionsOverlay.classList.add('hidden');
+
     if (toMode === 'playing') {
       ui.startOverlay.classList.add('hidden');
       ui.endOverlay.classList.add('hidden');
@@ -878,7 +894,11 @@
         ui.instructionsCopy.innerHTML =
           '<strong>BINDINGS:</strong> <kbd>1–4</kbd>/Click mount · <kbd>A</kbd>/<kbd>D</kbd> or ↺/↻ aim ±15° · <kbd>T</kbd>/Click A–C bisect aim · <kbd>W/S/J/L</kbd>/Node slide · <kbd>Space</kbd>/Dial pin · <kbd>C</kbd>/Wheel crank';
       }
-      showToast('TUTORIAL — PRESS [T] OR ROTATE M1 [D] TO LIGHT A', 'good', 2.6);
+      showToast(
+        skipTutorial ? 'LEVEL 2 — FULL SOLAR CYCLE LIVE' : 'TUTORIAL — PRESS [T] OR ROTATE M1 [D] TO LIGHT A',
+        'good',
+        2.6
+      );
     } else if (toMode === 'title') {
       ui.startOverlay.classList.remove('hidden');
       ui.endOverlay.classList.add('hidden');
@@ -3200,6 +3220,16 @@
       ui.muteBtn.classList.toggle('muted', muted);
       return;
     }
+    if (key === 'p' || key === 'escape') {
+      if (state.mode === 'playing') {
+        pauseGame();
+        return;
+      }
+      if (state.mode === 'paused') {
+        resumeGame();
+        return;
+      }
+    }
     if (key === 'r' && state.mode !== 'title') {
       sound.unlock();
       resetRun('playing');
@@ -3255,11 +3285,53 @@
     if (heldBtn && heldBtn.classList) heldBtn.classList.remove('is-held');
   }
 
+  function pauseGame() {
+    if (state.mode !== 'playing') return;
+    state.mode = 'paused';
+    clearHeldInputs();
+    if (ui.pauseOverlay) ui.pauseOverlay.classList.remove('hidden');
+  }
+
+  function resumeGame() {
+    if (state.mode !== 'paused') return;
+    state.mode = 'playing';
+    if (ui.pauseOverlay) ui.pauseOverlay.classList.add('hidden');
+  }
+
   ui.startBtn.addEventListener('click', () => {
     sound.unlock();
     sound.playChime(659);
     resetRun('playing');
   });
+  if (ui.openInstructionsBtn) {
+    ui.openInstructionsBtn.addEventListener('click', () => {
+      ui.startOverlay.classList.add('hidden');
+      if (ui.instructionsOverlay) ui.instructionsOverlay.classList.remove('hidden');
+    });
+  }
+  if (ui.closeInstructionsBtn) {
+    ui.closeInstructionsBtn.addEventListener('click', () => {
+      if (ui.instructionsOverlay) ui.instructionsOverlay.classList.add('hidden');
+      ui.startOverlay.classList.remove('hidden');
+    });
+  }
+  if (ui.pauseBtn) ui.pauseBtn.addEventListener('click', () => {
+    if (state.mode === 'playing') pauseGame();
+    else if (state.mode === 'paused') resumeGame();
+  });
+  if (ui.resumeBtn) ui.resumeBtn.addEventListener('click', resumeGame);
+  if (ui.pauseRestartBtn) ui.pauseRestartBtn.addEventListener('click', () => { sound.unlock(); resetRun('playing'); });
+  if (ui.pauseMenuBtn) ui.pauseMenuBtn.addEventListener('click', () => { resetRun('title'); });
+  if (ui.endMenuBtn) ui.endMenuBtn.addEventListener('click', () => { resetRun('title'); });
+  for (let i = 0; i < ui.levelBtns.length; i++) {
+    const btn = ui.levelBtns[i];
+    btn.addEventListener('click', () => {
+      state.selectedLevel = Number(btn.dataset.level) || 1;
+      for (let j = 0; j < ui.levelBtns.length; j++) {
+        ui.levelBtns[j].classList.toggle('active', ui.levelBtns[j] === btn);
+      }
+    });
+  }
   ui.restartBtn.addEventListener('click', () => {
     sound.unlock();
     sound.playChime(587);
