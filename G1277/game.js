@@ -1922,6 +1922,36 @@
     ctx.beginPath();
     ctx.ellipse(ARENA_CX, 412, 410, 148, 0, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Mechanical gantry platforms & riveted iron-brass piers anchoring the heliostat sculpture
+    const drawPlatform = (px, py, pw, ph) => {
+      ctx.fillStyle = 'rgba(42, 48, 52, 0.28)';
+      ctx.fillRect(px + 3, py + 4, pw, ph);
+      ctx.fillStyle = '#3a4246';
+      ctx.fillRect(px, py, pw, ph);
+      ctx.fillStyle = '#c4923e';
+      ctx.fillRect(px, py, pw, 3);
+      ctx.strokeStyle = 'rgba(24, 28, 30, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(px, py, pw, ph);
+      // Rivets along platform deck
+      ctx.fillStyle = '#e5c174';
+      for (let rx = px + 8; rx < px + pw - 4; rx += 14) {
+        ctx.beginPath();
+        ctx.arc(rx, py + 7, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Cross-bracing struts
+      ctx.strokeStyle = 'rgba(22, 26, 28, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(px + 4, py + ph);
+      ctx.lineTo(px + pw - 4, py + 10);
+      ctx.moveTo(px + pw - 4, py + ph);
+      ctx.lineTo(px + 4, py + 10);
+      ctx.stroke();
+    };
+    drawPlatform(214, 344, 68, 26);
+    drawPlatform(678, 344, 68, 26);
     ctx.restore();
 
     // Soft ambient wind ribbon streamlines (subtle in background)
@@ -2446,7 +2476,23 @@
     }
     ctx.restore();
 
-    // Central clickable hub jewel
+    // Central clickable hub jewel + reciprocating crank-arm pin
+    const crankPinX = Math.cos(state.flywheelAngle) * 18;
+    const crankPinY = Math.sin(state.flywheelAngle) * 18;
+    ctx.strokeStyle = '#c4923e';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(crankPinX, crankPinY);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(crankPinX, crankPinY, 3.6, 0, Math.PI * 2);
+    ctx.fillStyle = '#f5be3b';
+    ctx.fill();
+    ctx.strokeStyle = '#151f24';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
     ctx.beginPath();
     ctx.arc(0, 0, 8, 0, Math.PI * 2);
     ctx.fillStyle =
