@@ -2857,6 +2857,23 @@
       ctx.fillStyle = isCompleted || isSelected ? '#141d20' : '#e6dfd0';
       ctx.fillText(c.label, 0, 0.5);
 
+      // Real-time tracking indicator: direction-of-motion chevron along the outer rail
+      const velDir = Math.cos(state.crankDrivePhase * c.freq + c.phase) >= 0 ? 1 : -1;
+      const tanAngle = c.angle + (Math.PI / 2) * velDir;
+      const tx = Math.cos(tanAngle) * (COLLECTOR_RADIUS + 6);
+      const ty = Math.sin(tanAngle) * (COLLECTOR_RADIUS + 6);
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(tanAngle);
+      ctx.beginPath();
+      ctx.moveTo(5, 0);
+      ctx.lineTo(-3, -3.5);
+      ctx.lineTo(-3, 3.5);
+      ctx.closePath();
+      ctx.fillStyle = isCompleted ? '#ffd659' : '#57e3d4';
+      ctx.fill();
+      ctx.restore();
+
       // Completed checkmark badge on top-right rim
       if (isCompleted) {
         ctx.beginPath();
