@@ -1,16 +1,15 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>G1277 — Kinetic Heliostat</title>
-  <link
-    rel="icon"
-    type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d262b'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23e2b25c' stroke-width='3'/%3E%3Cline x1='14' y1='42' x2='50' y2='22' stroke='%23f7d88b' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%234fb3a9'/%3E%3C/svg%3E"
-  />
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d262b'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23e2b25c' stroke-width='3'/%3E%3Cline x1='14' y1='42' x2='50' y2='22' stroke='%23f7d88b' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%234fb3a9'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
   <div id="app" class="app-shell">
     <!-- Reserved Top Status & Retry Strip -->
@@ -19,7 +18,7 @@
         <span class="hud-code">G1277</span>
         <div class="hud-title-group">
           <h1 class="hud-title">Kinetic Heliostat</h1>
-          <span class="hud-step">STEP 02 · 960×540 CANVAS</span>
+          <span class="hud-step">STEP 05 · INPUT PARITY</span>
         </div>
       </div>
 
@@ -77,8 +76,10 @@
         </div>
 
         <div class="icon-actions">
-          <button id="mute-btn" class="icon-btn" type="button" title="Toggle sound (M)" aria-label="Toggle sound">♪</button>
-          <button id="reset-hud-btn" class="retry-chip" type="button" title="Retry run (R)" aria-label="Retry run">↺ RETRY</button>
+          <button id="mute-btn" class="icon-btn" type="button" title="Toggle sound (M)"
+            aria-label="Toggle sound">♪</button>
+          <button id="reset-hud-btn" class="retry-chip" type="button" title="Retry run (R)" aria-label="Retry run">↺
+            RETRY</button>
         </div>
       </div>
     </header>
@@ -92,32 +93,36 @@
         <!-- Start Overlay scoped inside playfield frame -->
         <section id="start-overlay" class="overlay" aria-label="Start screen">
           <div class="panel-card">
-            <div class="panel-kicker">G1277 · STEP 02 · LOGICAL 960×540</div>
+            <div class="panel-kicker">G1277 · CONTROLLED TUTORIAL ROOM</div>
             <h2 class="panel-title">Kinetic Heliostat</h2>
             <p class="panel-subtitle">
-              Track sun-mirror mounts across a wind-driven brass sculpture to keep moving collectors illuminated all day while gravity shifts 90° clockwise every fifth action.
+              Master basic mirror alignment inside the desert wind-sculpture courtyard. Gust lulls and 90° gravity
+              shifts stay paused until you illuminate a collector.
             </p>
 
             <div class="rule-grid">
               <div class="rule-item">
                 <span class="rule-icon">◈</span>
                 <div>
-                  <strong>Sun-Mirror Mounts</strong>
-                  <p>Pick <kbd>1–4</kbd> or click a mount. <kbd>A/D</kbd> or drag to rotate, <kbd>Arrows</kbd> or click rail nodes to slide.</p>
+                  <strong>1. First Alignment</strong>
+                  <p>Rotate <strong>M1</strong> with <kbd>D</kbd> or drag to bounce the sunbeam onto Collector
+                    <strong>A</strong>.</p>
                 </div>
               </div>
               <div class="rule-item">
                 <span class="rule-icon">⟳</span>
                 <div>
-                  <strong>90° Gravity Shift</strong>
-                  <p>Every <strong>5th action</strong> rotates gravity clockwise. Unpinned mounts slide; <kbd>Space</kbd> clamps up to 2.</p>
+                  <strong>2. Gravity Shifts</strong>
+                  <p>Inactive during tutorial. After success, every <strong>5th action</strong> rotates gravity 90° CW.
+                  </p>
                 </div>
               </div>
               <div class="rule-item">
                 <span class="rule-icon">≋</span>
                 <div>
-                  <strong>Avoid Gust Lulls</strong>
-                  <p>Watch the right wind forecast. Act in gusts to build momentum; coast or hit <kbd>C</kbd> Crank before a lull stalls.</p>
+                  <strong>3. Gust Lulls</strong>
+                  <p>Inactive during tutorial. Watch the right wind chart once live; hit <kbd>C</kbd> Crank before
+                    stalls.</p>
                 </div>
               </div>
             </div>
@@ -190,8 +195,13 @@
 
         <div class="dock-group">
           <span class="dock-caption">ANGLE</span>
-          <button id="btn-rot-ccw" class="ctrl-btn" type="button" title="Rotate CCW (Q / A / Left)">↺ <kbd>A</kbd></button>
-          <button id="btn-rot-cw" class="ctrl-btn" type="button" title="Rotate CW (E / D / Right)">↻ <kbd>D</kbd></button>
+          <button id="btn-rot-ccw" class="ctrl-btn" type="button" title="Aim CCW −15° (A / Q / Left)">↺
+            <kbd>A</kbd></button>
+          <button id="btn-rot-cw" class="ctrl-btn" type="button" title="Aim CW +15° (D / E / Right)">↻
+            <kbd>D</kbd></button>
+          <button id="btn-aim" class="ctrl-btn ctrl-aim" type="button"
+            title="Aim mirror between sun and travelling collector (T or Click Collector)">◎ <span>AIM</span>
+            <kbd>T</kbd></button>
         </div>
 
         <div class="dock-divider"></div>
@@ -209,7 +219,8 @@
         <div class="dock-divider"></div>
 
         <div class="dock-group">
-          <button id="btn-pin" class="ctrl-btn ctrl-accent" type="button" title="Lock/unlock mirror against gravity shift (Space / F)">
+          <button id="btn-pin" class="ctrl-btn ctrl-accent" type="button"
+            title="Lock/unlock mirror against gravity shift (Space / F)">
             <span>PIN</span> <kbd>SPACE</kbd>
           </button>
           <button id="btn-crank" class="ctrl-btn ctrl-wind" type="button" title="Pulse wind flywheel momentum (C)">
@@ -219,10 +230,13 @@
       </div>
 
       <div class="instructions-bar" aria-label="Play instructions">
-        <span class="inst-copy">
-          <strong>INSTRUCTIONS:</strong> Keep moving collectors lit dawn → dusk · Gravity shifts <strong>90° CW</strong> every <strong>5th action</strong> · Avoid stalling gust lulls · Press <kbd>R</kbd> or <strong>RETRY</strong> anytime
+        <span id="instructions-copy" class="inst-copy">
+          <strong>BINDINGS:</strong> <kbd>1–4</kbd>/Click mount · <kbd>A</kbd>/<kbd>D</kbd> or ↺/↻ aim ±15° ·
+          <kbd>T</kbd>/Click A–C bisect aim · <kbd>Arrows</kbd>/Node slide · <kbd>Space</kbd>/Dial pin ·
+          <kbd>C</kbd>/Wheel crank
         </span>
-        <span id="pointer-readout" class="pointer-readout" title="Pointer mapped through canvas bounding rectangle to 960×540 logical coords">
+        <span id="pointer-readout" class="pointer-readout"
+          title="Pointer mapped through canvas bounding rectangle to 960×540 logical coords">
           960×540 · PTR —
         </span>
       </div>
@@ -231,4 +245,5 @@
 
   <script src="game.js"></script>
 </body>
+
 </html>

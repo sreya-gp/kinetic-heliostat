@@ -281,6 +281,7 @@
     selectedInfo: document.getElementById('selected-info'),
     rotCCW: document.getElementById('btn-rot-ccw'),
     rotCW: document.getElementById('btn-rot-cw'),
+    btnAim: document.getElementById('btn-aim'),
     moveLeft: document.getElementById('btn-move-left'),
     moveUp: document.getElementById('btn-move-up'),
     moveDown: document.getElementById('btn-move-down'),
@@ -288,6 +289,7 @@
     pinBtn: document.getElementById('btn-pin'),
     crankBtn: document.getElementById('btn-crank'),
     pointerReadout: document.getElementById('pointer-readout'),
+    instructionsCopy: document.getElementById('instructions-copy'),
   };
 
   const sound = new SoundEngine();
@@ -324,6 +326,9 @@
     toastTimer: 0,
     mirrors: [],
     collectors: [],
+    sockets: [],
+    crankHub: null,
+    gravityDial: null,
     rays: [],
     previewRays: [],
     windParticles: [],
@@ -333,74 +338,184 @@
     dragChanged: false,
     pointer: { active: false, lx: 0, ly: 0, inBounds: false },
     layout: { dpr: 1, cssW: LOGICAL_W, cssH: LOGICAL_H, scale: 1 },
+    tutorial: {
+      active: true,
+      interactedM1: false,
+      hintVisible: true,
+      hazardsActive: false,
+      litHold: 0,
+      completedAt: null,
+    },
   };
 
+  // Canonical immutable opening blueprint used to guarantee exact reset reproduction.
+  const OPENING_ARRANGEMENT = Object.freeze({
+    mirrors: Object.freeze([
+      Object.freeze({ id: 0, label: 'M1', gx: -1, gy: -1, angle: Math.PI / 6, pinned: false, gearCoupled: 1 }),
+      Object.freeze({ id: 1, label: 'M2', gx: 1, gy: -1, angle: Math.PI * 0.75, pinned: false, gearCoupled: -1 }),
+      Object.freeze({ id: 2, label: 'M3', gx: 0, gy: 0, angle: (Math.PI * 11) / 12, pinned: false, gearCoupled: 1 }),
+      Object.freeze({ id: 3, label: 'M4', gx: 1, gy: 1, angle: (Math.PI * 5) / 6, pinned: false, gearCoupled: -1 }),
+    ]),
+    collectors: Object.freeze([
+      Object.freeze({ id: 0, label: 'A', baseAngle: Math.PI * 0.68, swingAmp: 0.14, freq: 0.28, phase: 0.0, charge: 75, unlockAt: 0, active: true, color: '#20b2a4' }),
+      Object.freeze({ id: 1, label: 'B', baseAngle: Math.PI * 0.22, swingAmp: 0.42, freq: 0.22, phase: 2.3, charge: 72, unlockAt: 0, active: true, color: '#3482cc' }),
+      Object.freeze({ id: 2, label: 'C', baseAngle: Math.PI * 0.5, swingAmp: 0.48, freq: 0.31, phase: 1.1, charge: 55, unlockAt: 0.42, active: false, color: '#d46c31' }),
+    ]),
+    crankHub: Object.freeze({ x: 0, y: 0, radius: 34, hitRadius: 38, flywheelAngle: 0, flywheelVel: 2.0, momentum: 76 }),
+    gravityDial: Object.freeze({ x: 847, y: 302, radius: 44, gravityIdx: 0, gravityDisplayAngle: Math.PI / 2, actionCount: 0 }),
+    selectedMirror: 0,
+    stability: 100,
+    score: 0,
+    dayProgress: 0,
+    wind: 0.58,
+  });
+
+  function cloneVal(v) {
+    return JSON.parse(JSON.stringify(v));
+  }
+
   function createInitialMirrors() {
-    return [
-      { id: 0, label: 'M1', gx: -1, gy: -1, x: -GRID_SPACING, y: -GRID_SPACING, angle: Math.PI / 4, targetAngle: Math.PI / 4, pinned: false, gearCoupled: 1, hitFlash: 0, bounceGlow: 0, recoil: 0 },
-      { id: 1, label: 'M2', gx: 1, gy: -1, x: GRID_SPACING, y: -GRID_SPACING, angle: Math.PI * 0.75, targetAngle: Math.PI * 0.75, pinned: false, gearCoupled: -1, hitFlash: 0, bounceGlow: 0, recoil: 0 },
-      { id: 2, label: 'M3', gx: 0, gy: 0, x: 0, y: 0, angle: (Math.PI * 5) / 12, targetAngle: (Math.PI * 5) / 12, pinned: false, gearCoupled: 1, hitFlash: 0, bounceGlow: 0, recoil: 0 },
-      { id: 3, label: 'M4', gx: 1, gy: 1, x: GRID_SPACING, y: GRID_SPACING, angle: (Math.PI * 5) / 6, targetAngle: (Math.PI * 5) / 6, pinned: false, gearCoupled: -1, hitFlash: 0, bounceGlow: 0, recoil: 0 },
-    ];
+    return OPENING_ARRANGEMENT.mirrors.map((bp) => {
+      const pos = nodeToWorld(bp.gx, bp.gy);
+      const resetValue = Object.freeze({
+        gx: bp.gx,
+        gy: bp.gy,
+        x: pos.x,
+        y: pos.y,
+        angle: bp.angle,
+        pinned: bp.pinned,
+        state: bp.id === OPENING_ARRANGEMENT.selectedMirror ? 'selected' : 'idle',
+      });
+      return {
+        id: bp.id,
+        label: bp.label,
+        gx: bp.gx,
+        gy: bp.gy,
+        x: pos.x,
+        y: pos.y,
+        position: { gx: bp.gx, gy: bp.gy, x: pos.x, y: pos.y },
+        shape: { kind: 'mirror-bar', halfLen: MIRROR_HALF_LEN, thickness: 9, hitRadius: MIRROR_HALF_LEN + 9 },
+        state: resetValue.state,
+        resetValue,
+        angle: bp.angle,
+        targetAngle: bp.angle,
+        pinned: bp.pinned,
+        gearCoupled: bp.gearCoupled,
+        hitFlash: 0,
+        bounceGlow: 0,
+        recoil: 0,
+        deliveringLight: false,
+      };
+    });
   }
 
   function createInitialCollectors() {
-    return [
-      {
-        id: 0,
-        label: 'A',
-        baseAngle: Math.PI * 0.72,
-        swingAmp: 0.46,
-        freq: 0.26,
-        phase: 0.2,
-        angle: Math.PI * 0.72,
-        x: 0,
-        y: 0,
-        charge: 65,
+    return OPENING_ARRANGEMENT.collectors.map((bp) => {
+      const x = Math.cos(bp.baseAngle) * ARENA_RADIUS;
+      const y = Math.sin(bp.baseAngle) * ARENA_RADIUS;
+      const initState = bp.id === 0 ? 'selected' : 'idle';
+      const resetValue = Object.freeze({
+        baseAngle: bp.baseAngle,
+        swingAmp: bp.swingAmp,
+        phase: bp.phase,
+        angle: bp.baseAngle,
+        x: Number(x.toFixed(2)),
+        y: Number(y.toFixed(2)),
+        charge: bp.charge,
+        active: bp.active,
+        state: initState,
+      });
+      return {
+        id: bp.id,
+        label: bp.label,
+        baseAngle: bp.baseAngle,
+        swingAmp: bp.swingAmp,
+        freq: bp.freq,
+        phase: bp.phase,
+        angle: bp.baseAngle,
+        x,
+        y,
+        position: { angle: bp.baseAngle, radius: ARENA_RADIUS, x, y },
+        shape: { kind: 'collector-disc', radius: COLLECTOR_RADIUS },
+        state: initState,
+        resetValue,
+        charge: bp.charge,
         lit: false,
         wasLit: false,
-        unlockAt: 0,
-        active: true,
-        color: '#2d9d92',
+        unlockAt: bp.unlockAt,
+        active: bp.active,
+        color: bp.color,
         glow: 0,
-      },
-      {
-        id: 1,
-        label: 'B',
-        baseAngle: Math.PI * 0.22,
-        swingAmp: 0.48,
-        freq: 0.22,
-        phase: 2.3,
-        angle: Math.PI * 0.22,
-        x: 0,
-        y: 0,
-        charge: 65,
-        lit: false,
-        wasLit: false,
-        unlockAt: 0,
-        active: true,
-        color: '#3a78b5',
-        glow: 0,
-      },
-      {
-        id: 2,
-        label: 'C',
-        baseAngle: Math.PI * 0.5,
-        swingAmp: 0.52,
-        freq: 0.31,
-        phase: 1.1,
-        angle: Math.PI * 0.5,
-        x: 0,
-        y: 0,
-        charge: 55,
-        lit: false,
-        wasLit: false,
-        unlockAt: 0.42,
-        active: false,
-        color: '#c26b36',
-        glow: 0,
-      },
-    ];
+      };
+    });
+  }
+
+  function createInitialCrankHub() {
+    const bp = OPENING_ARRANGEMENT.crankHub;
+    const resetValue = Object.freeze({
+      x: bp.x,
+      y: bp.y,
+      flywheelAngle: bp.flywheelAngle,
+      flywheelVel: bp.flywheelVel,
+      momentum: bp.momentum,
+      state: 'idle',
+    });
+    return {
+      id: 'CRANK_HUB',
+      label: 'CRANK',
+      position: { x: bp.x, y: bp.y },
+      shape: { kind: 'crank-wheel', radius: bp.radius, hitRadius: bp.hitRadius },
+      state: 'idle',
+      pulseFlash: 0,
+      hovered: false,
+      resetValue,
+    };
+  }
+
+  function createInitialGravityDial() {
+    const bp = OPENING_ARRANGEMENT.gravityDial;
+    const resetValue = Object.freeze({
+      x: bp.x,
+      y: bp.y,
+      gravityIdx: bp.gravityIdx,
+      gravityDisplayAngle: bp.gravityDisplayAngle,
+      actionCount: bp.actionCount,
+      pinOrder: Object.freeze([]),
+      state: 'idle',
+    });
+    return {
+      id: 'GRAV_CLAMP',
+      label: 'GRAVITY',
+      position: { x: bp.x, y: bp.y },
+      shape: { kind: 'pawl-dial', radius: bp.radius },
+      state: 'idle',
+      hovered: false,
+      resetValue,
+    };
+  }
+
+  function createInitialSockets() {
+    return LATTICE_NODES.map((n) => {
+      const pos = nodeToWorld(n.gx, n.gy);
+      const occupant = OPENING_ARRANGEMENT.mirrors.find((m) => m.gx === n.gx && m.gy === n.gy);
+      const resetValue = Object.freeze({
+        gx: n.gx,
+        gy: n.gy,
+        x: pos.x,
+        y: pos.y,
+        occupiedBy: occupant ? occupant.label : null,
+        state: 'idle',
+      });
+      return {
+        id: `SOCKET_${n.gx}_${n.gy}`,
+        gx: n.gx,
+        gy: n.gy,
+        position: { gx: n.gx, gy: n.gy, x: pos.x, y: pos.y },
+        shape: { kind: 'socket-node', radius: 4.5, hitRadius: 18 },
+        state: 'idle',
+        resetValue,
+      };
+    });
   }
 
   function initAmbientParticles() {
@@ -464,6 +579,71 @@
     return { x: lx - ARENA_CX, y: ly - ARENA_CY };
   }
 
+  // Unified input binding registry mapping keyboard and pointer equivalents to the exact same actions.
+  const INPUT_BINDINGS = Object.freeze([
+    Object.freeze({ action: 'SELECT_MIRROR', keys: '1–4 / Tab', pointer: 'Click Mount / Tab' }),
+    Object.freeze({ action: 'AIM_CCW', keys: 'A / Q / ←', pointer: 'Click ↺' }),
+    Object.freeze({ action: 'AIM_CW', keys: 'D / E / →', pointer: 'Click ↻' }),
+    Object.freeze({ action: 'AIM_AUTO', keys: 'T', pointer: 'Click AIM / Collector A–C' }),
+    Object.freeze({ action: 'SLIDE_N', keys: 'W / ↑', pointer: 'Click ↑ / North Node' }),
+    Object.freeze({ action: 'SLIDE_S', keys: 'S / ↓', pointer: 'Click ↓ / South Node' }),
+    Object.freeze({ action: 'SLIDE_W', keys: 'J', pointer: 'Click ← / West Node' }),
+    Object.freeze({ action: 'SLIDE_E', keys: 'L', pointer: 'Click → / East Node' }),
+    Object.freeze({ action: 'TOGGLE_PIN', keys: 'Space / F', pointer: 'Click PIN / Gravity Dial' }),
+    Object.freeze({ action: 'CRANK_PULSE', keys: 'C', pointer: 'Click CRANK / Flywheel' }),
+  ]);
+
+  const heldInputs = {
+    keys: new Set(),
+    pointerDown: false,
+    activePointerId: null,
+    lastAction: null,
+    lastInputSource: null,
+  };
+
+  function getHeldButtonForKey(key) {
+    if (key === 'a' || key === 'q' || key === 'arrowleft') return ui.rotCCW;
+    if (key === 'd' || key === 'e' || key === 'arrowright') return ui.rotCW;
+    if (key === 't') return ui.btnAim;
+    if (key === 'w' || key === 'arrowup') return ui.moveUp;
+    if (key === 's' || key === 'arrowdown') return ui.moveDown;
+    if (key === 'j') return ui.moveLeft;
+    if (key === 'l') return ui.moveRight;
+    if (key === ' ' || key === 'f') return ui.pinBtn;
+    if (key === 'c') return ui.crankBtn;
+    if (key === '1' || key === '2' || key === '3' || key === '4') return ui.mirrorTabs[Number(key) - 1] || null;
+    return null;
+  }
+
+  function clearAllHeldClasses() {
+    const btns = [
+      ui.rotCCW,
+      ui.rotCW,
+      ui.btnAim,
+      ui.moveLeft,
+      ui.moveUp,
+      ui.moveDown,
+      ui.moveRight,
+      ui.pinBtn,
+      ui.crankBtn,
+      ...ui.mirrorTabs,
+    ];
+    for (let i = 0; i < btns.length; i++) {
+      if (btns[i] && btns[i].classList) btns[i].classList.remove('is-held');
+    }
+  }
+
+  function clearHeldInputs() {
+    heldInputs.keys.clear();
+    heldInputs.pointerDown = false;
+    heldInputs.activePointerId = null;
+    state.draggingMirror = null;
+    state.dragChanged = false;
+    if (state.crankHub) state.crankHub.hovered = false;
+    if (state.gravityDial) state.gravityDial.hovered = false;
+    clearAllHeldClasses();
+  }
+
   // Expose read-only layout helper for corner & coordinate inspection
   window.__G1277_LAYOUT__ = {
     logicalWidth: LOGICAL_W,
@@ -479,48 +659,234 @@
         bottomLeft: clientToLogical(r.left, r.bottom),
       };
     },
+    getState: () => ({
+      mode: state.mode,
+      tutorialActive: state.tutorial.active,
+      hintVisible: state.tutorial.hintVisible,
+      hazardsActive: state.tutorial.hazardsActive,
+      interactedM1: state.tutorial.interactedM1,
+      gravityIdx: state.gravityIdx,
+      gravityShifts: state.gravityShifts,
+      actionCount: state.actionCount,
+      windKind: state.windKind,
+      stability: Math.round(state.stability),
+      momentum: Math.round(state.momentum),
+      litCollectors: state.collectors.filter((c) => c.active && c.lit).map((c) => c.label),
+      activeCollectors: state.collectors.filter((c) => c.active).map((c) => c.label),
+    }),
+    getObjects: () => ({
+      mirrors: state.mirrors.map((m) => ({
+        id: m.label,
+        position: cloneVal(m.position),
+        shape: cloneVal(m.shape),
+        state: m.state,
+        angle: Number(m.targetAngle.toFixed(6)),
+        pinned: m.pinned,
+        resetValue: cloneVal(m.resetValue),
+      })),
+      collectors: state.collectors.map((c) => ({
+        id: c.label,
+        position: cloneVal(c.position),
+        shape: cloneVal(c.shape),
+        state: c.state,
+        active: c.active,
+        charge: Math.round(c.charge),
+        resetValue: cloneVal(c.resetValue),
+      })),
+      crankHub: state.crankHub
+        ? {
+            id: state.crankHub.id,
+            position: cloneVal(state.crankHub.position),
+            shape: cloneVal(state.crankHub.shape),
+            state: state.crankHub.state,
+            momentum: Math.round(state.momentum),
+            flywheelAngle: Number(state.flywheelAngle.toFixed(4)),
+            resetValue: cloneVal(state.crankHub.resetValue),
+          }
+        : null,
+      gravityDial: state.gravityDial
+        ? {
+            id: state.gravityDial.id,
+            position: cloneVal(state.gravityDial.position),
+            shape: cloneVal(state.gravityDial.shape),
+            state: state.gravityDial.state,
+            gravityIdx: state.gravityIdx,
+            actionCount: state.actionCount,
+            pinOrder: [...state.pinOrder],
+            resetValue: cloneVal(state.gravityDial.resetValue),
+          }
+        : null,
+      sockets: state.sockets.map((s) => ({
+        id: s.id,
+        position: cloneVal(s.position),
+        shape: cloneVal(s.shape),
+        state: s.state,
+        resetValue: cloneVal(s.resetValue),
+      })),
+    }),
+    getInputState: () => ({
+      heldKeys: Array.from(heldInputs.keys),
+      pointerDown: heldInputs.pointerDown,
+      draggingMirror: state.draggingMirror,
+      lastAction: heldInputs.lastAction,
+      lastInputSource: heldInputs.lastInputSource,
+      bindings: cloneVal(INPUT_BINDINGS),
+    }),
   };
+
+  function syncObjectStates() {
+    // Update Mirror Mounts (position, state: 'idle' | 'selected' | 'completed')
+    for (let i = 0; i < state.mirrors.length; i++) {
+      const m = state.mirrors[i];
+      m.position.gx = m.gx;
+      m.position.gy = m.gy;
+      m.position.x = m.x;
+      m.position.y = m.y;
+      if (m.deliveringLight) {
+        m.state = 'completed';
+      } else if (i === state.selectedMirror && state.mode === 'playing') {
+        m.state = 'selected';
+      } else {
+        m.state = 'idle';
+      }
+    }
+
+    // Update Moving Collectors (position, state: 'idle' | 'selected' | 'completed')
+    for (let i = 0; i < state.collectors.length; i++) {
+      const c = state.collectors[i];
+      c.position.angle = c.angle;
+      c.position.x = Number(c.x.toFixed(2));
+      c.position.y = Number(c.y.toFixed(2));
+      if (!c.active) {
+        c.state = 'idle';
+      } else if (c.lit || c.charge >= 90) {
+        c.state = 'completed';
+      } else if (state.tutorial.active && c.id === 0) {
+        c.state = 'selected';
+      } else {
+        c.state = 'idle';
+      }
+    }
+
+    // Update Momentum Crank Flywheel
+    if (state.crankHub) {
+      if (state.crankHub.hovered || state.crankHub.pulseFlash > 0.1) {
+        state.crankHub.state = 'selected';
+      } else if (state.momentum >= 80 && state.stallTimer <= 0) {
+        state.crankHub.state = 'completed';
+      } else {
+        state.crankHub.state = 'idle';
+      }
+    }
+
+    // Update Gravity Lock / Brake Dial
+    if (state.gravityDial) {
+      if (state.pinOrder.length >= MAX_PINS) {
+        state.gravityDial.state = 'completed';
+      } else if (state.gravityDial.hovered || state.pinOrder.length > 0) {
+        state.gravityDial.state = 'selected';
+      } else {
+        state.gravityDial.state = 'idle';
+      }
+    }
+
+    // Update 21 Lattice Track Sockets
+    const sel = state.mode === 'playing' ? state.mirrors[state.selectedMirror] : null;
+    for (let i = 0; i < state.sockets.length; i++) {
+      const s = state.sockets[i];
+      const occ = mirrorAt(s.gx, s.gy);
+      if (occ && occ.state === 'completed') {
+        s.state = 'completed';
+      } else if (
+        sel &&
+        !sel.pinned &&
+        Math.abs(s.gx - sel.gx) + Math.abs(s.gy - sel.gy) === 1 &&
+        !occ
+      ) {
+        s.state = 'selected';
+      } else {
+        s.state = 'idle';
+      }
+    }
+  }
 
   function resetRun(toMode = 'playing') {
     state.mode = toMode;
     state.elapsed = 0;
-    state.dayProgress = 0;
-    state.score = 0;
-    state.stability = 100;
-    state.momentum = 72;
-    state.flywheelAngle = 0;
-    state.flywheelVel = 2.0;
-    state.wind = sampleWind(0);
-    state.windKind = windState(state.wind);
+    state.dayProgress = OPENING_ARRANGEMENT.dayProgress;
+    state.score = OPENING_ARRANGEMENT.score;
+    state.stability = OPENING_ARRANGEMENT.stability;
+    state.momentum = OPENING_ARRANGEMENT.crankHub.momentum;
+    state.flywheelAngle = OPENING_ARRANGEMENT.crankHub.flywheelAngle;
+    state.flywheelVel = OPENING_ARRANGEMENT.crankHub.flywheelVel;
+    state.wind = OPENING_ARRANGEMENT.wind;
+    state.windKind = 'steady';
     state.stallTimer = 0;
     state.stallsCount = 0;
-    state.gravityIdx = 0;
-    state.gravityDisplayAngle = GRAVITY_DIRS[0].angle;
-    state.actionCount = 0;
+    state.gravityIdx = OPENING_ARRANGEMENT.gravityDial.gravityIdx;
+    state.gravityDisplayAngle = OPENING_ARRANGEMENT.gravityDial.gravityDisplayAngle;
+    state.actionCount = OPENING_ARRANGEMENT.gravityDial.actionCount;
     state.gravityShifts = 0;
     state.maxChain = 1;
     state.currentChain = 0;
     state.litSeconds = 0;
     state.totalCollectorSeconds = 0;
-    state.selectedMirror = 0;
+    state.selectedMirror = OPENING_ARRANGEMENT.selectedMirror;
     state.pinOrder = [];
     state.screenShake = 0;
     state.shiftFlash = 0;
     state.sparks = [];
+    state.tutorial = {
+      active: true,
+      interactedM1: false,
+      hintVisible: true,
+      hazardsActive: false,
+      litHold: 0,
+      completedAt: null,
+    };
     state.mirrors = createInitialMirrors();
     state.collectors = createInitialCollectors();
+    state.sockets = createInitialSockets();
+    state.crankHub = createInitialCrankHub();
+    state.gravityDial = createInitialGravityDial();
     updateCollectors(0);
     computeOptics();
+    syncObjectStates();
     syncHUD(true);
 
     if (toMode === 'playing') {
       ui.startOverlay.classList.add('hidden');
       ui.endOverlay.classList.add('hidden');
-      showToast('DAWN — KEEP COLLECTORS ILLUMINATED', 'good', 2.4);
+      if (ui.instructionsCopy) {
+        ui.instructionsCopy.innerHTML =
+          '<strong>BINDINGS:</strong> <kbd>1–4</kbd>/Click mount · <kbd>A</kbd>/<kbd>D</kbd> or ↺/↻ aim ±15° · <kbd>T</kbd>/Click A–C bisect aim · <kbd>W/S/J/L</kbd>/Node slide · <kbd>Space</kbd>/Dial pin · <kbd>C</kbd>/Wheel crank';
+      }
+      showToast('TUTORIAL — PRESS [T] OR ROTATE M1 [D] TO LIGHT A', 'good', 2.6);
     } else if (toMode === 'title') {
       ui.startOverlay.classList.remove('hidden');
       ui.endOverlay.classList.add('hidden');
     }
+  }
+
+  function completeTutorial() {
+    if (!state.tutorial.active) return;
+    state.tutorial.active = false;
+    state.tutorial.hintVisible = false;
+    state.tutorial.hazardsActive = true;
+    state.tutorial.completedAt = state.elapsed;
+    state.score += 120;
+    state.collectors[0].swingAmp = 0.42; // Collectors widen orbit for full day challenge
+    sound.playChime(784);
+    const m1 = state.mirrors[0];
+    if (m1) spawnSparks(m1.x, m1.y, '#ffe978', 16, 90);
+    const ca = state.collectors[0];
+    if (ca && ca.active) spawnSparks(ca.x, ca.y, '#57e3d4', 16, 90);
+    if (ui.instructionsCopy) {
+      ui.instructionsCopy.innerHTML =
+        '<strong>LIVE:</strong> <kbd>A</kbd>/<kbd>D</kbd> or ↺/↻ ±15° · <kbd>T</kbd>/Click A–C bisect aim · <kbd>W/S/J/L</kbd>/Node slide · <kbd>Space</kbd>/Dial pin · <kbd>C</kbd>/Wheel crank · Gravity 90° CW every 5th action';
+    }
+    showToast('ALIGNED! HAZARDS LIVE — GRAVITY SHIFTS & GUST LULLS ACTIVE', 'good', 3.0);
+    syncHUD(true);
   }
 
   function showToast(text, tone = '', duration = 1.9) {
@@ -550,8 +916,10 @@
   // Ray Optics Engine
   // ---------------------------------------------------------------------------
   function getSunAngle() {
-    const p = state.mode === 'title' ? 0.32 + Math.sin(state.idleTime * 0.22) * 0.16 : state.dayProgress;
-    return lerp(-Math.PI * 0.84, -Math.PI * 0.16, p);
+    if (state.mode === 'title' || state.tutorial.active) {
+      return -Math.PI * 0.75;
+    }
+    return lerp(-Math.PI * 0.75, -Math.PI * 0.16, state.dayProgress);
   }
 
   function intersectRaySegment(ox, oy, dx, dy, x1, y1, x2, y2) {
@@ -593,6 +961,7 @@
     let lastMirrorId = -1;
     let bounces = 0;
     const hitCollectors = [];
+    const chainMirrors = [];
 
     for (let step = 0; step <= MAX_BOUNCES; step++) {
       let best = null;
@@ -650,6 +1019,9 @@
         if (!isPreview) {
           bestObj.lit = true;
           hitCollectors.push({ collector: bestObj, bounces });
+          for (let cm = 0; cm < chainMirrors.length; cm++) {
+            chainMirrors[cm].deliveringLight = true;
+          }
         }
         break;
       }
@@ -659,6 +1031,7 @@
         if (!isPreview) {
           bestObj.hitFlash = Math.min(1, bestObj.hitFlash + 0.35);
           bestObj.bounceGlow = 1;
+          chainMirrors.push(bestObj);
         }
         let nx = -Math.sin(bestObj.angle);
         let ny = Math.cos(bestObj.angle);
@@ -689,6 +1062,7 @@
     }
     for (let i = 0; i < state.mirrors.length; i++) {
       state.mirrors[i].bounceGlow = Math.max(0, state.mirrors[i].bounceGlow - 0.08);
+      state.mirrors[i].deliveringLight = false;
     }
 
     const sunAngle = getSunAngle();
@@ -805,6 +1179,13 @@
   function registerAction(momentumCostSteady, momentumCostLull, momentumGainGust) {
     if (state.mode !== 'playing') return;
 
+    // Keep later hazards (gust lull stalls & 90° gravity shifts) inactive during controlled tutorial
+    if (!state.tutorial.hazardsActive) {
+      state.momentum = clamp(state.momentum, 72, 100);
+      syncHUD(true);
+      return;
+    }
+
     if (state.windKind === 'lull') {
       state.momentum = clamp(state.momentum - momentumCostLull, 0, 100);
     } else if (state.windKind === 'gust') {
@@ -839,20 +1220,25 @@
     const m = state.mirrors[state.selectedMirror];
     if (!m) return;
 
+    if (m.id === 0) state.tutorial.interactedM1 = true;
+
     const factor = state.stallTimer > 0 ? 0.5 : 1;
     const delta = ANGLE_STEP * deltaSteps * factor;
     m.targetAngle = normalizeAngle(m.targetAngle + delta);
     m.recoil = 0.6;
     state.flywheelVel += deltaSteps * 0.9;
 
-    const partnerIdx = (m.id + 1) % state.mirrors.length;
-    const partner = state.mirrors[partnerIdx];
-    if (partner && !partner.pinned && state.stallTimer <= 0 && Math.abs(deltaSteps) === 1) {
-      partner.targetAngle = normalizeAngle(partner.targetAngle + delta * 0.25 * m.gearCoupled);
+    // Coupling stays gentle/disabled on M2-M4 while learning first alignment
+    if (state.tutorial.hazardsActive) {
+      const partnerIdx = (m.id + 1) % state.mirrors.length;
+      const partner = state.mirrors[partnerIdx];
+      if (partner && !partner.pinned && state.stallTimer <= 0 && Math.abs(deltaSteps) === 1) {
+        partner.targetAngle = normalizeAngle(partner.targetAngle + delta * 0.25 * m.gearCoupled);
+      }
     }
 
     sound.playTick(deltaSteps > 0 ? 540 : 480);
-    spawnSparks(m.x, m.y, '#f7d88b', 4, 38);
+    spawnSparks(m.x, m.y, '#ffe88a', 5, 42);
     registerAction(2.0, 5.8, 4.2);
   }
 
@@ -862,6 +1248,7 @@
     if (!m) return false;
     const snapped = Math.round(rad / ANGLE_STEP) * ANGLE_STEP;
     if (Math.abs(angleDiff(m.targetAngle, snapped)) < 0.05) return false;
+    if (m.id === 0) state.tutorial.interactedM1 = true;
     m.targetAngle = normalizeAngle(snapped);
     m.recoil = 0.4;
     sound.playTick(510, 0.032);
@@ -935,15 +1322,18 @@
     state.momentum = clamp(state.momentum + boost, 0, 100);
     state.stallTimer = 0;
     state.flywheelVel += 6.5;
+    if (state.crankHub) state.crankHub.pulseFlash = 1;
     state.screenShake = Math.max(state.screenShake, 2.5);
     sound.playCrank();
     spawnSparks(0, 0, '#6ec3db', 12, 80);
     showToast(`FLYWHEEL CRANKED +${Math.round(boost)}%`, 'good', 1.3);
 
-    state.actionCount += 1;
-    if (state.actionCount >= ACTIONS_PER_GRAVITY) {
-      state.actionCount = 0;
-      applyGravityShift();
+    if (state.tutorial.hazardsActive) {
+      state.actionCount += 1;
+      if (state.actionCount >= ACTIONS_PER_GRAVITY) {
+        state.actionCount = 0;
+        applyGravityShift();
+      }
     }
     syncHUD(true);
   }
@@ -952,7 +1342,115 @@
     if (idx < 0 || idx >= state.mirrors.length) return;
     state.selectedMirror = idx;
     sound.playTick(610, 0.025);
+    syncObjectStates();
     syncHUD(true);
+  }
+
+  function pickTargetCollector(collectorId = null) {
+    if (collectorId !== null && collectorId !== undefined) {
+      const explicit = state.collectors.find((c) => c.id === collectorId && c.active);
+      if (explicit) return explicit;
+    }
+    if (state.tutorial.active && state.collectors[0] && state.collectors[0].active) {
+      return state.collectors[0];
+    }
+    const sel = state.mirrors[state.selectedMirror];
+    const active = state.collectors.filter((c) => c.active);
+    if (!active.length) return null;
+    const unlit = active.filter((c) => !c.lit);
+    const pool = unlit.length ? unlit : active;
+    if (!sel) return pool[0];
+    let best = pool[0];
+    let bestD = Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      const d = Math.hypot(pool[i].x - sel.x, pool[i].y - sel.y);
+      if (d < bestD) {
+        bestD = d;
+        best = pool[i];
+      }
+    }
+    return best;
+  }
+
+  function computeBisectorMirrorAngle(mirror, collector) {
+    const sunAngle = getSunAngle();
+    // Incoming light direction from Sun toward mirror
+    const dInX = -Math.cos(sunAngle);
+    const dInY = -Math.sin(sunAngle);
+    // Desired outgoing reflected direction from mirror to travelling collector
+    const ox = collector.x - mirror.x;
+    const oy = collector.y - mirror.y;
+    const oLen = Math.hypot(ox, oy) || 1;
+    const dOutX = ox / oLen;
+    const dOutY = oy / oLen;
+    // Mirror normal bisects -dIn and dOut => n = normalize(dOut - dIn)
+    const nx = dOutX - dInX;
+    const ny = dOutY - dInY;
+    const nLen = Math.hypot(nx, ny);
+    if (nLen < 1e-4) return mirror.targetAngle;
+    // Mirror tangent is perpendicular to normal: (-ny, nx)
+    return normalizeAngle(Math.atan2(nx, -ny));
+  }
+
+  function aimMirrorBetweenSunAndCollector(collectorId = null) {
+    if (state.mode !== 'playing') return;
+    const m = state.mirrors[state.selectedMirror];
+    const target = pickTargetCollector(collectorId);
+    if (!m || !target) return;
+
+    if (m.id === 0) state.tutorial.interactedM1 = true;
+
+    const exactAngle = computeBisectorMirrorAngle(m, target);
+    m.targetAngle = exactAngle;
+    m.recoil = 0.7;
+    state.flywheelVel += 1.4;
+    sound.playChime(698);
+    spawnSparks(m.x, m.y, '#ffe978', 8, 56);
+    showToast(`AIM ${m.label} → ${target.label} (${degLabel(exactAngle)})`, 'good', 1.3);
+    registerAction(2.2, 6.0, 4.5);
+  }
+
+  // Single unified dispatcher ensuring 1 keyboard press === 1 equivalent pointer action.
+  function dispatchAction(actionId, payload = {}, source = 'keyboard') {
+    heldInputs.lastAction = actionId;
+    heldInputs.lastInputSource = source;
+
+    switch (actionId) {
+      case 'SELECT_MIRROR':
+        selectMirror(payload.index);
+        break;
+      case 'AIM_CCW':
+        rotateSelected(-1);
+        break;
+      case 'AIM_CW':
+        rotateSelected(1);
+        break;
+      case 'AIM_AUTO':
+        aimMirrorBetweenSunAndCollector(
+          payload.collectorId !== undefined ? payload.collectorId : null
+        );
+        break;
+      case 'SLIDE_N':
+        slideSelected(0, -1);
+        break;
+      case 'SLIDE_S':
+        slideSelected(0, 1);
+        break;
+      case 'SLIDE_W':
+        slideSelected(-1, 0);
+        break;
+      case 'SLIDE_E':
+        slideSelected(1, 0);
+        break;
+      case 'TOGGLE_PIN':
+        togglePinSelected();
+        break;
+      case 'CRANK_PULSE':
+        crankMomentum();
+        break;
+      default:
+        break;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -965,7 +1463,7 @@
 
     for (let i = 0; i < state.collectors.length; i++) {
       const c = state.collectors[i];
-      if (!c.active && state.dayProgress >= c.unlockAt && state.mode === 'playing') {
+      if (!c.active && state.tutorial.hazardsActive && state.dayProgress >= c.unlockAt && state.mode === 'playing') {
         c.active = true;
         c.charge = 72;
         sound.playChime(740);
@@ -979,10 +1477,12 @@
       c.y = Math.sin(c.angle) * ARENA_RADIUS;
 
       if (state.mode === 'playing') {
-        state.totalCollectorSeconds += dt;
+        if (state.tutorial.hazardsActive) {
+          state.totalCollectorSeconds += dt;
+        }
         if (c.lit) {
           litCount++;
-          state.litSeconds += dt;
+          if (state.tutorial.hazardsActive) state.litSeconds += dt;
           if (!c.wasLit) {
             sound.playChime(587 + i * 110);
             spawnSparks(c.x, c.y, '#ffe285', 8, 56);
@@ -992,8 +1492,8 @@
           state.score += dt * 16 * chainMult;
           c.glow = Math.min(1, c.glow + dt * 5);
         } else {
-          const drainRate = state.stallTimer > 0 ? 18 : 11.5;
-          c.charge = clamp(c.charge - dt * drainRate, 0, 100);
+          const drainRate = !state.tutorial.hazardsActive ? 2.5 : state.stallTimer > 0 ? 18 : 11.5;
+          c.charge = clamp(c.charge - dt * drainRate, state.tutorial.hazardsActive ? 0 : 50, 100);
           c.glow = Math.max(0, c.glow - dt * 3);
         }
         c.wasLit = c.lit;
@@ -1003,16 +1503,30 @@
     }
 
     if (state.mode === 'playing' && activeCount > 0) {
-      const litRatio = litCount / activeCount;
-      if (litRatio >= 1) {
-        state.stability = clamp(state.stability + dt * 7.5, 0, 100);
-        state.score += dt * 14;
-      } else if (litRatio >= 0.5) {
-        state.stability = clamp(state.stability + dt * 1.4, 0, 100);
-      } else if (litRatio > 0) {
-        state.stability = clamp(state.stability - dt * (state.stallTimer > 0 ? 7.5 : 4.2), 0, 100);
+      if (!state.tutorial.hazardsActive) {
+        // Tutorial room protects stability cleanly while learning first alignment
+        state.stability = clamp(state.stability + (litCount > 0 ? dt * 6 : -dt * 1.2), 82, 100);
+        // Check first-interaction success: player adjusted M1 AND illuminated any collector
+        if (state.tutorial.interactedM1 && litCount > 0) {
+          state.tutorial.litHold += dt;
+          if (state.tutorial.litHold >= 0.18) {
+            completeTutorial();
+          }
+        } else {
+          state.tutorial.litHold = Math.max(0, state.tutorial.litHold - dt * 0.5);
+        }
       } else {
-        state.stability = clamp(state.stability - dt * (state.stallTimer > 0 ? 13 : 8.5), 0, 100);
+        const litRatio = litCount / activeCount;
+        if (litRatio >= 1) {
+          state.stability = clamp(state.stability + dt * 7.5, 0, 100);
+          state.score += dt * 14;
+        } else if (litRatio >= 0.5) {
+          state.stability = clamp(state.stability + dt * 1.4, 0, 100);
+        } else if (litRatio > 0) {
+          state.stability = clamp(state.stability - dt * (state.stallTimer > 0 ? 7.5 : 4.2), 0, 100);
+        } else {
+          state.stability = clamp(state.stability - dt * (state.stallTimer > 0 ? 13 : 8.5), 0, 100);
+        }
       }
     }
   }
@@ -1033,46 +1547,61 @@
       m.recoil = Math.max(0, m.recoil - dt * 3.8);
     }
 
-    const sampleT = state.mode === 'title' ? state.idleTime * 0.7 : state.elapsed;
-    state.wind = sampleWind(sampleT);
-    state.windKind = windState(state.wind);
+    // Wind stays calm & steady during title and controlled tutorial room
+    if (state.mode === 'playing' && state.tutorial.hazardsActive) {
+      const hazardTime = Math.max(0, state.elapsed - (state.tutorial.completedAt || 0));
+      state.wind = sampleWind(hazardTime);
+      state.windKind = windState(state.wind);
+    } else {
+      state.wind = 0.56 + Math.sin(state.idleTime * 0.5) * 0.08;
+      state.windKind = 'steady';
+    }
 
     if (state.mode === 'playing') {
       state.elapsed += dt;
-      state.dayProgress = clamp(state.elapsed / DAY_DURATION, 0, 1);
+      if (state.tutorial.hazardsActive) {
+        const activeDayTime = Math.max(0, state.elapsed - (state.tutorial.completedAt || 0));
+        state.dayProgress = clamp(activeDayTime / DAY_DURATION, 0, 1);
 
-      if (state.stallTimer > 0) {
-        state.stallTimer = Math.max(0, state.stallTimer - dt);
-        if (state.windKind === 'gust') {
-          state.stallTimer = Math.max(0, state.stallTimer - dt * 1.8);
+        if (state.stallTimer > 0) {
+          state.stallTimer = Math.max(0, state.stallTimer - dt);
+          if (state.windKind === 'gust') {
+            state.stallTimer = Math.max(0, state.stallTimer - dt * 1.8);
+          }
         }
-      }
 
-      const windDelta =
-        state.windKind === 'gust' ? 11.5 : state.windKind === 'lull' ? -9.2 : 1.4;
-      state.momentum = clamp(state.momentum + windDelta * dt, 0, 100);
+        const windDelta =
+          state.windKind === 'gust' ? 11.5 : state.windKind === 'lull' ? -9.2 : 1.4;
+        state.momentum = clamp(state.momentum + windDelta * dt, 0, 100);
 
-      if (state.momentum <= 0.1 && state.stallTimer <= 0) {
-        triggerStall();
-      }
+        if (state.momentum <= 0.1 && state.stallTimer <= 0) {
+          triggerStall();
+        }
 
-      if (state.stability <= 0) {
-        finishRun('lost');
-      } else if (state.dayProgress >= 1) {
-        finishRun('won');
+        if (state.stability <= 0) {
+          finishRun('lost');
+        } else if (state.dayProgress >= 1) {
+          finishRun('won');
+        }
+      } else {
+        // Controlled tutorial room: gentle steady momentum, no stalling gust lulls
+        state.momentum = lerp(state.momentum, 78, Math.min(1, dt * 1.5));
       }
     } else if (state.mode === 'title') {
-      state.mirrors[0].targetAngle = normalizeAngle(Math.PI / 4 + Math.sin(state.idleTime * 0.35) * 0.1);
-      state.mirrors[2].targetAngle = normalizeAngle((Math.PI * 5) / 12 + Math.cos(state.idleTime * 0.28) * 0.1);
-      state.momentum = 65 + Math.sin(state.idleTime * 0.6) * 18;
+      state.mirrors[0].targetAngle = normalizeAngle(Math.PI / 6 + Math.sin(state.idleTime * 0.55) * 0.2);
+      state.momentum = 68 + Math.sin(state.idleTime * 0.6) * 12;
     }
 
     const targetVel = state.stallTimer > 0 ? 0.15 : 0.45 + (state.momentum / 100) * 2.8 + state.wind * 1.6;
     state.flywheelVel = lerp(state.flywheelVel, targetVel, Math.min(1, dt * 3));
     state.flywheelAngle += state.flywheelVel * dt;
 
+    if (state.crankHub) {
+      state.crankHub.pulseFlash = Math.max(0, state.crankHub.pulseFlash - dt * 2.8);
+    }
     updateCollectors(dt);
     computeOptics();
+    syncObjectStates();
 
     const windSpeedFactor = 0.08 + state.wind * 0.42;
     for (let i = 0; i < state.windParticles.length; i++) {
@@ -1179,13 +1708,16 @@
     }
 
     const g = GRAVITY_DIRS[state.gravityIdx];
-    ui.gravityDir.textContent = `${g.arrow} ${g.name}`;
+    ui.gravityDir.textContent = state.tutorial.hazardsActive ? `${g.arrow} ${g.name}` : 'LOCKED';
 
     for (let i = 0; i < ui.pips.length; i++) {
       const pip = ui.pips[i];
-      const filled = i < state.actionCount;
+      const filled = state.tutorial.hazardsActive && i < state.actionCount;
       pip.classList.toggle('filled', filled);
-      pip.classList.toggle('imminent', filled && state.actionCount === ACTIONS_PER_GRAVITY - 1);
+      pip.classList.toggle(
+        'imminent',
+        filled && state.tutorial.hazardsActive && state.actionCount === ACTIONS_PER_GRAVITY - 1
+      );
     }
 
     for (let i = 0; i < ui.mirrorTabs.length; i++) {
@@ -1235,43 +1767,164 @@
   }
 
   function drawSkyBackdrop() {
-    const p = state.mode === 'title' ? 0.3 : state.dayProgress;
-    let topRgb, botRgb;
+    // Original 2D Desert Observatory & Kinetic Wind-Sculpture Courtyard Scene.
+    // Deliberately kept muted / low-contrast so playable mirrors, rays & collectors pop.
+    const p = state.mode === 'title' ? 0.24 : state.tutorial.active ? 0.2 : state.dayProgress;
+    let topRgb, midRgb, botRgb;
     if (p < 0.35) {
       const t = p / 0.35;
-      topRgb = [lerp(222, 206, t), lerp(203, 224, t), lerp(181, 226, t)];
-      botRgb = [lerp(245, 245, t), lerp(224, 241, t), lerp(194, 225, t)];
+      topRgb = [lerp(184, 174, t), lerp(196, 202, t), lerp(206, 214, t)];
+      midRgb = [lerp(222, 224, t), lerp(212, 218, t), lerp(196, 206, t)];
+      botRgb = [lerp(236, 232, t), lerp(218, 220, t), lerp(194, 198, t)];
     } else if (p < 0.72) {
       const t = (p - 0.35) / 0.37;
-      topRgb = [lerp(206, 217, t), lerp(224, 214, t), lerp(226, 198, t)];
-      botRgb = [lerp(245, 247, t), lerp(241, 228, t), lerp(225, 198, t)];
+      topRgb = [lerp(174, 198, t), lerp(202, 196, t), lerp(214, 186, t)];
+      midRgb = [lerp(224, 228, t), lerp(218, 208, t), lerp(206, 184, t)];
+      botRgb = [lerp(232, 234, t), lerp(220, 212, t), lerp(198, 186, t)];
     } else {
       const t = (p - 0.72) / 0.28;
-      topRgb = [lerp(217, 146, t), lerp(214, 152, t), lerp(198, 170, t)];
-      botRgb = [lerp(247, 232, t), lerp(228, 192, t), lerp(198, 166, t)];
+      topRgb = [lerp(198, 118, t), lerp(196, 128, t), lerp(186, 152, t)];
+      midRgb = [lerp(228, 176, t), lerp(208, 158, t), lerp(184, 156, t)];
+      botRgb = [lerp(234, 206, t), lerp(212, 172, t), lerp(186, 148, t)];
     }
 
-    const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_H);
-    grad.addColorStop(0, lerpColor(topRgb, 0));
-    grad.addColorStop(1, lerpColor(botRgb, 0));
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, 340);
+    skyGrad.addColorStop(0, lerpColor(topRgb, 0));
+    skyGrad.addColorStop(0.58, lerpColor(midRgb, 0));
+    skyGrad.addColorStop(1, lerpColor(botRgb, 0));
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, LOGICAL_W, 345);
 
-    // Drafting grid aligned cleanly to 960×540 logical space (40px cells)
-    ctx.strokeStyle = 'rgba(122, 87, 34, 0.06)';
+    // Subtle soft atmospheric sun-haze bands drifting gently across the sky
+    ctx.save();
+    const hazeShift = (state.idleTime * 5) % LOGICAL_W;
+    ctx.fillStyle = 'rgba(255, 248, 230, 0.2)';
+    for (let i = 0; i < 3; i++) {
+      const hx = ((hazeShift + i * 320) % (LOGICAL_W + 260)) - 130;
+      const hy = 72 + i * 44;
+      ctx.beginPath();
+      ctx.ellipse(hx, hy, 120 + i * 25, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Distant celestial drafting meridian etched faintly into sky
+    ctx.save();
+    ctx.strokeStyle = 'rgba(116, 98, 72, 0.1)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = 40; x < LOGICAL_W; x += 40) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, LOGICAL_H);
-    }
-    for (let y = 40; y < LOGICAL_H; y += 40) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(LOGICAL_W, y);
-    }
+    ctx.arc(ARENA_CX, ARENA_CY, 286, Math.PI, Math.PI * 2);
     ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(ARENA_CX, ARENA_CY, 355, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.stroke();
+    ctx.restore();
 
-    // Ambient wind ribbon streamlines across the logical field
+    // Far desert mesa silhouettes (low contrast atmospheric layer)
+    ctx.fillStyle = 'rgba(164, 146, 122, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(0, 318);
+    ctx.lineTo(0, 248);
+    ctx.lineTo(74, 246);
+    ctx.lineTo(118, 274);
+    ctx.lineTo(205, 274);
+    ctx.lineTo(246, 236);
+    ctx.lineTo(318, 236);
+    ctx.lineTo(366, 282);
+    ctx.lineTo(618, 282);
+    ctx.lineTo(662, 232);
+    ctx.lineTo(742, 232);
+    ctx.lineTo(790, 268);
+    ctx.lineTo(872, 250);
+    ctx.lineTo(960, 252);
+    ctx.lineTo(960, 318);
+    ctx.closePath();
+    ctx.fill();
+
+    // Closer warm sandstone terrace ridge
+    ctx.fillStyle = 'rgba(148, 128, 102, 0.38)';
+    ctx.beginPath();
+    ctx.moveTo(0, 342);
+    ctx.lineTo(0, 290);
+    ctx.quadraticCurveTo(140, 272, 250, 304);
+    ctx.lineTo(710, 304);
+    ctx.quadraticCurveTo(828, 270, 960, 294);
+    ctx.lineTo(960, 342);
+    ctx.closePath();
+    ctx.fill();
+
+    // Flanking midground distant kinetic wind-sculpture towers (muted silhouettes)
+    const drawDistantTower = (tx, ty, towerH, spinDir) => {
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.strokeStyle = 'rgba(110, 94, 72, 0.34)';
+      ctx.fillStyle = 'rgba(130, 114, 92, 0.22)';
+      ctx.lineWidth = 2;
+      // Arched masonry pier
+      ctx.beginPath();
+      ctx.moveTo(-14, 0);
+      ctx.lineTo(-9, -towerH);
+      ctx.lineTo(9, -towerH);
+      ctx.lineTo(14, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Gently turning ambient pinwheel sails (muted so they don't distract from the main flywheel)
+      ctx.translate(0, -towerH - 2);
+      ctx.rotate(state.flywheelAngle * 0.25 * spinDir);
+      ctx.strokeStyle = 'rgba(110, 94, 72, 0.28)';
+      ctx.lineWidth = 1.6;
+      for (let k = 0; k < 5; k++) {
+        const ka = (k / 5) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(ka) * 28, Math.sin(ka) * 28);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(244, 236, 218, 0.26)';
+        ctx.beginPath();
+        ctx.ellipse(
+          Math.cos(ka + 0.14) * 20,
+          Math.sin(ka + 0.14) * 20,
+          9,
+          3.4,
+          ka,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+    drawDistantTower(236, 312, 74, 1);
+    drawDistantTower(724, 312, 74, -1);
+
+    // Warm travertine courtyard ground floor (y = 326..540)
+    const floorGrad = ctx.createLinearGradient(0, 326, 0, LOGICAL_H);
+    floorGrad.addColorStop(0, '#cfc2aa');
+    floorGrad.addColorStop(0.55, '#c2b399');
+    floorGrad.addColorStop(1, '#ab9b80');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, 326, LOGICAL_W, LOGICAL_H - 326);
+
+    // Parapet stone curb separating sky/mesas from courtyard
+    ctx.fillStyle = 'rgba(122, 104, 78, 0.45)';
+    ctx.fillRect(0, 322, LOGICAL_W, 7);
+    ctx.fillStyle = 'rgba(255, 248, 232, 0.24)';
+    ctx.fillRect(0, 322, LOGICAL_W, 1.5);
+
+    // Subtle concentric travertine paving joints radiating from the heliostat pit
+    ctx.save();
+    ctx.strokeStyle = 'rgba(92, 76, 54, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(ARENA_CX, 398, 290, 96, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(ARENA_CX, 412, 410, 148, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Soft ambient wind ribbon streamlines (subtle in background)
     const isLull = state.windKind === 'lull';
     const isGust = state.windKind === 'gust';
     ctx.save();
@@ -1280,17 +1933,17 @@
       const wp = state.windParticles[i];
       const wx = wp.x * LOGICAL_W;
       const wy = wp.y * LOGICAL_H;
-      const wl = wp.len * (0.45 + state.wind * 1.15);
-      const a = wp.alpha * (isLull ? 0.35 : isGust ? 1.2 : 0.75);
+      const wl = wp.len * (0.45 + state.wind * 1.05);
+      const a = wp.alpha * (isLull ? 0.28 : isGust ? 1.15 : 0.62);
       ctx.strokeStyle = isGust
-        ? `rgba(46, 152, 162, ${a})`
+        ? `rgba(38, 152, 168, ${a})`
         : isLull
-          ? `rgba(130, 114, 92, ${a * 0.7})`
-          : `rgba(104, 140, 148, ${a})`;
-      ctx.lineWidth = isGust ? 2.0 : 1.2;
+          ? `rgba(120, 104, 84, ${a * 0.65})`
+          : `rgba(104, 134, 142, ${a})`;
+      ctx.lineWidth = isGust ? 1.9 : 1.1;
       ctx.beginPath();
       ctx.moveTo(wx - wl, wy);
-      ctx.quadraticCurveTo(wx - wl * 0.45, wy + Math.sin(state.idleTime * 2 + i) * 4, wx, wy);
+      ctx.quadraticCurveTo(wx - wl * 0.45, wy + Math.sin(state.idleTime * 2 + i) * 3.5, wx, wy);
       ctx.stroke();
     }
     ctx.restore();
@@ -1393,28 +2046,53 @@
       ctx.fillText(m.pinned ? 'PINNED' : m.bounceGlow > 0.15 ? 'LIT' : `${m.gx},${m.gy}`, 186, ry + 3);
     }
 
-    // Playfield bounds & pointer calibration plaque
-    drawPlaque(22, 386, 182, 128, 'CANVAS BOUNDS');
+    // Playfield bounds & state legend plaque
+    drawPlaque(22, 386, 182, 128, 'BOUNDS & STATE KEY');
     ctx.font = '700 9.5px Consolas, monospace';
     ctx.textAlign = 'left';
     ctx.fillStyle = '#4e5a61';
-    ctx.fillText('LOGICAL', 34, 424);
-    ctx.fillText('DISPLAY', 34, 444);
-    ctx.fillText('POINTER', 34, 464);
-    ctx.fillText('ARENA CTR', 34, 484);
+    ctx.fillText('LOGICAL', 34, 422);
+    ctx.fillText('DISPLAY', 34, 440);
+    ctx.fillText('POINTER', 34, 458);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#1e2529';
-    ctx.fillText(`${LOGICAL_W}×${LOGICAL_H}`, 192, 424);
-    ctx.fillText(`${state.layout.cssW}×${state.layout.cssH}`, 192, 444);
+    ctx.fillText(`${LOGICAL_W}×${LOGICAL_H}`, 192, 422);
+    ctx.fillText(`${state.layout.cssW}×${state.layout.cssH}`, 192, 440);
     ctx.fillStyle = state.pointer.active ? '#1c6d66' : '#6c7478';
     ctx.fillText(
       state.pointer.active ? `${Math.round(state.pointer.lx)},${Math.round(state.pointer.ly)}` : '—',
       192,
-      464
+      458
     );
-    ctx.fillStyle = '#1e2529';
-    ctx.fillText(`${ARENA_CX},${ARENA_CY}`, 192, 484);
+
+    // Visual key showing distinct idle / selected / completed object states
+    ctx.strokeStyle = 'rgba(122, 94, 54, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(32, 470);
+    ctx.lineTo(194, 470);
+    ctx.stroke();
+
+    const keyItems = [
+      { x: 42, fill: '#6c7478', stroke: '#3a3022', text: 'IDLE' },
+      { x: 96, fill: '#19c2b2', stroke: '#0f6e66', text: 'SEL' },
+      { x: 148, fill: '#f5be3b', stroke: '#8f5d0a', text: 'DONE' },
+    ];
+    ctx.font = '700 8px Consolas, monospace';
+    ctx.textAlign = 'left';
+    for (let k = 0; k < keyItems.length; k++) {
+      const it = keyItems[k];
+      ctx.beginPath();
+      ctx.arc(it.x, 491, 5, 0, Math.PI * 2);
+      ctx.fillStyle = it.fill;
+      ctx.fill();
+      ctx.strokeStyle = it.stroke;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = '#2d3538';
+      ctx.fillText(it.text, it.x + 8, 494);
+    }
 
     // ---------- RIGHT COLUMN (x = 756..938) ----------
     drawPlaque(756, 24, 182, 182, 'WIND FORECAST · 14s');
@@ -1445,17 +2123,25 @@
     ctx.setLineDash([]);
 
     const horizon = 14;
-    const baseT = state.mode === 'title' ? state.idleTime * 0.7 : state.elapsed;
+    const baseT = Math.max(0, state.elapsed - (state.tutorial.completedAt || 0));
     ctx.beginPath();
     for (let i = 0; i <= 48; i++) {
       const f = i / 48;
-      const val = sampleWind(baseT + f * horizon);
+      const val = state.tutorial.hazardsActive
+        ? sampleWind(baseT + f * horizon)
+        : 0.56 + Math.sin(state.idleTime * 0.6 + f * 3.2) * 0.06;
       const sx = fx + f * fw;
       const sy = fy + fh * (1 - val);
       if (i === 0) ctx.moveTo(sx, sy);
       else ctx.lineTo(sx, sy);
     }
-    ctx.strokeStyle = state.windKind === 'lull' ? '#c64b3a' : state.windKind === 'gust' ? '#2694a4' : '#3d798c';
+    ctx.strokeStyle = !state.tutorial.hazardsActive
+      ? '#2e8d84'
+      : state.windKind === 'lull'
+        ? '#c64b3a'
+        : state.windKind === 'gust'
+          ? '#2694a4'
+          : '#3d798c';
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
@@ -1464,8 +2150,9 @@
     ctx.fillRect(fx, fy, 3, fh);
 
     // Status pill under chart
-    const wTag =
-      state.stallTimer > 0
+    const wTag = !state.tutorial.hazardsActive
+      ? 'LULLS INACTIVE · TUTORIAL'
+      : state.stallTimer > 0
         ? 'STALLED! CRANK [C]'
         : state.windKind === 'lull'
           ? 'GUST LULL — COAST'
@@ -1474,8 +2161,9 @@
             : 'STEADY BREEZE';
     ctx.font = '700 9.5px Consolas, monospace';
     ctx.textAlign = 'center';
-    ctx.fillStyle =
-      state.stallTimer > 0 || state.windKind === 'lull'
+    ctx.fillStyle = !state.tutorial.hazardsActive
+      ? '#1f7a72'
+      : state.stallTimer > 0 || state.windKind === 'lull'
         ? '#b83b2d'
         : state.windKind === 'gust'
           ? '#1a7d8a'
@@ -1484,13 +2172,41 @@
     ctx.fillStyle = '#4e5a61';
     ctx.fillText(`FLYWHEEL ${Math.round(state.momentum)}%`, 847, 188);
 
-    // Gravity Cycle Dial plaque
+    // Gravity Cycle Dial plaque (clickable GRAV_CLAMP object with idle / selected / completed states)
     drawPlaque(756, 222, 182, 170, 'GRAVITY CYCLE (90° CW)');
     const gcx = 847;
     const gcy = 302;
+    const dialState = state.gravityDial ? state.gravityDial.state : 'idle';
+    if (dialState === 'selected') {
+      ctx.beginPath();
+      ctx.arc(gcx, gcy, 50, 0, Math.PI * 2);
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(25, 194, 178, 0.88)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (dialState === 'completed') {
+      ctx.beginPath();
+      ctx.arc(gcx, gcy, 50, 0, Math.PI * 2);
+      ctx.strokeStyle = '#d49522';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+    }
     ctx.beginPath();
     ctx.arc(gcx, gcy, 44, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(122, 87, 34, 0.35)';
+    ctx.fillStyle =
+      dialState === 'completed'
+        ? 'rgba(245, 190, 59, 0.14)'
+        : dialState === 'selected'
+          ? 'rgba(25, 194, 178, 0.12)'
+          : 'transparent';
+    ctx.fill();
+    ctx.strokeStyle =
+      dialState === 'completed'
+        ? '#b87612'
+        : dialState === 'selected'
+          ? '#1a8b80'
+          : 'rgba(122, 87, 34, 0.35)';
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
@@ -1530,9 +2246,15 @@
 
     ctx.font = '700 9.5px Consolas, monospace';
     ctx.textAlign = 'center';
-    ctx.fillStyle = state.actionCount === ACTIONS_PER_GRAVITY - 1 ? '#b83b2d' : '#4e5a61';
+    ctx.fillStyle = !state.tutorial.hazardsActive
+      ? '#1f7a72'
+      : state.actionCount === ACTIONS_PER_GRAVITY - 1
+        ? '#b83b2d'
+        : '#4e5a61';
     ctx.fillText(
-      `ACTIONS: ${state.actionCount}/${ACTIONS_PER_GRAVITY}  NEXT → ${GRAVITY_DIRS[(state.gravityIdx + 1) % 4].name}`,
+      state.tutorial.hazardsActive
+        ? `ACTIONS: ${state.actionCount}/${ACTIONS_PER_GRAVITY}  NEXT → ${GRAVITY_DIRS[(state.gravityIdx + 1) % 4].name}`
+        : 'INACTIVE · TUTORIAL ROOM',
       847,
       374
     );
@@ -1558,36 +2280,48 @@
   }
 
   function drawPlaque(x, y, w, h, title) {
-    ctx.fillStyle = 'rgba(250, 244, 231, 0.82)';
-    ctx.strokeStyle = 'rgba(122, 87, 34, 0.36)';
-    ctx.lineWidth = 1.2;
+    // Low-contrast muted parchment cards keeping visual focus locked on the central sculpture
+    ctx.fillStyle = 'rgba(240, 233, 218, 0.78)';
+    ctx.strokeStyle = 'rgba(122, 94, 54, 0.28)';
+    ctx.lineWidth = 1.1;
     roundRect(x, y, w, h, 9);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(122, 87, 34, 0.1)';
+    ctx.fillStyle = 'rgba(122, 94, 54, 0.08)';
     roundRect(x + 1, y + 1, w - 2, 22, 8);
     ctx.fill();
 
     ctx.font = '700 9px Consolas, monospace';
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#6c4d1e';
+    ctx.fillStyle = '#624b29';
     ctx.fillText(title, x + 11, y + 15);
   }
 
   function drawHeliostatBase() {
     ctx.save();
+    // Deep recessed courtyard masonry curb shadow (figure-ground contrast separation)
     ctx.beginPath();
-    ctx.arc(3, 7, ARENA_RADIUS + 18, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(28, 30, 26, 0.15)';
+    ctx.arc(4, 10, ARENA_RADIUS + 24, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(18, 22, 24, 0.34)';
     ctx.fill();
 
-    const ringGrad = ctx.createRadialGradient(-42, -55, 25, 0, 0, ARENA_RADIUS + 20);
-    ringGrad.addColorStop(0, '#fbf6ea');
-    ringGrad.addColorStop(0.76, '#efe5cf');
-    ringGrad.addColorStop(1, '#dfd1b1');
+    // Dark obsidian-slate contrast ring framing usable objects inside
     ctx.beginPath();
-    ctx.arc(0, 0, ARENA_RADIUS + 16, 0, Math.PI * 2);
+    ctx.arc(0, 0, ARENA_RADIUS + 21, 0, Math.PI * 2);
+    ctx.fillStyle = '#1f282c';
+    ctx.fill();
+    ctx.strokeStyle = '#c4923e';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Bright playable turntable stage contrasting strongly against the muted desert background
+    const ringGrad = ctx.createRadialGradient(-40, -52, 22, 0, 0, ARENA_RADIUS + 14);
+    ringGrad.addColorStop(0, '#fcf8ee');
+    ringGrad.addColorStop(0.75, '#efe5d0');
+    ringGrad.addColorStop(1, '#d8c9a8');
+    ctx.beginPath();
+    ctx.arc(0, 0, ARENA_RADIUS + 13, 0, Math.PI * 2);
     ctx.fillStyle = ringGrad;
     ctx.fill();
 
@@ -1652,14 +2386,42 @@
     ctx.stroke();
     ctx.restore();
 
-    // Wind flywheel
+    // Wind flywheel (interactive CRANK_HUB with distinct idle / selected / completed states)
+    const hubState = state.crankHub ? state.crankHub.state : 'idle';
+    if (hubState === 'completed') {
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(245, 190, 59, 0.12)';
+      ctx.fill();
+      ctx.strokeStyle = '#d49522';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    } else if (hubState === 'selected') {
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(25, 194, 178, 0.14)';
+      ctx.fill();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = '#19c2b2';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     ctx.save();
     ctx.rotate(state.flywheelAngle);
     const rFly = 34;
     ctx.beginPath();
     ctx.arc(0, 0, rFly, 0, Math.PI * 2);
-    ctx.strokeStyle = state.stallTimer > 0 ? 'rgba(198, 75, 58, 0.5)' : 'rgba(46, 141, 132, 0.35)';
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle =
+      state.stallTimer > 0
+        ? 'rgba(198, 75, 58, 0.7)'
+        : hubState === 'completed'
+          ? 'rgba(212, 149, 34, 0.75)'
+          : hubState === 'selected'
+            ? '#19c2b2'
+            : 'rgba(46, 141, 132, 0.42)';
+    ctx.lineWidth = hubState === 'idle' ? 2.4 : 3.2;
     ctx.stroke();
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
@@ -1671,11 +2433,28 @@
         Math.cos(a) * rFly,
         Math.sin(a) * rFly
       );
-      ctx.strokeStyle = state.stallTimer > 0 ? 'rgba(198, 75, 58, 0.42)' : 'rgba(60, 123, 150, 0.36)';
+      ctx.strokeStyle =
+        state.stallTimer > 0
+          ? 'rgba(198, 75, 58, 0.52)'
+          : hubState === 'completed'
+            ? 'rgba(212, 149, 34, 0.55)'
+            : hubState === 'selected'
+              ? 'rgba(25, 194, 178, 0.78)'
+              : 'rgba(60, 123, 150, 0.4)';
       ctx.lineWidth = 3.2;
       ctx.stroke();
     }
     ctx.restore();
+
+    // Central clickable hub jewel
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.fillStyle =
+      hubState === 'completed' ? '#f5be3b' : hubState === 'selected' ? '#19c2b2' : '#2a363c';
+    ctx.fill();
+    ctx.strokeStyle = hubState === 'idle' ? '#9c7739' : '#151f24';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(0, 0, 41, -Math.PI / 2, -Math.PI / 2 + (state.momentum / 100) * Math.PI * 2);
@@ -1719,23 +2498,42 @@
       }
     }
 
-    // Lattice sockets (highlight valid slide targets)
-    const sel = state.mode === 'playing' ? state.mirrors[state.selectedMirror] : null;
-    for (let i = 0; i < LATTICE_NODES.length; i++) {
-      const n = LATTICE_NODES[i];
-      const p = nodeToWorld(n.gx, n.gy);
-      const isSlideTarget =
-        sel &&
-        !sel.pinned &&
-        Math.abs(n.gx - sel.gx) + Math.abs(n.gy - sel.gy) === 1 &&
-        !mirrorAt(n.gx, n.gy, sel.id);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, isSlideTarget ? 5.6 : 3.8, 0, Math.PI * 2);
-      ctx.fillStyle = isSlideTarget ? 'rgba(46, 141, 132, 0.3)' : '#e7dac0';
-      ctx.fill();
-      ctx.strokeStyle = isSlideTarget ? 'rgba(46, 141, 132, 0.88)' : 'rgba(122, 87, 34, 0.45)';
-      ctx.lineWidth = isSlideTarget ? 1.6 : 1.1;
-      ctx.stroke();
+    // Lattice sockets with distinct idle / selected / completed states
+    for (let i = 0; i < state.sockets.length; i++) {
+      const s = state.sockets[i];
+      const p = s.position;
+      if (s.state === 'completed') {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(245, 190, 59, 0.34)';
+        ctx.fill();
+        ctx.strokeStyle = '#c48314';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      } else if (s.state === 'selected') {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 6.4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(25, 194, 178, 0.28)';
+        ctx.fill();
+        ctx.strokeStyle = '#0f8c80';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        // Tiny '+' slide affordance crosshair
+        ctx.beginPath();
+        ctx.moveTo(p.x - 3, p.y);
+        ctx.lineTo(p.x + 3, p.y);
+        ctx.moveTo(p.x, p.y - 3);
+        ctx.lineTo(p.x, p.y + 3);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.8, 0, Math.PI * 2);
+        ctx.fillStyle = '#e7dac0';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(122, 87, 34, 0.45)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
     }
 
     ctx.fillStyle = 'rgba(166, 128, 62, 0.35)';
@@ -1834,43 +2632,58 @@
     for (let i = 0; i < state.collectors.length; i++) {
       const c = state.collectors[i];
       if (!c.active) continue;
+      const isCompleted = c.state === 'completed';
+      const isSelected = c.state === 'selected';
 
       ctx.save();
       ctx.translate(c.x, c.y);
 
-      if (c.glow > 0.02) {
+      if (isCompleted) {
         const pulse = 1 + Math.sin(state.idleTime * 6 + i) * 0.08;
-        const rHalo = COLLECTOR_RADIUS * (1.42 + c.glow * 0.38) * pulse;
+        const rHalo = COLLECTOR_RADIUS * (1.45 + c.glow * 0.35) * pulse;
         const grad = ctx.createRadialGradient(0, 0, COLLECTOR_RADIUS * 0.35, 0, 0, rHalo);
-        grad.addColorStop(0, `rgba(255, 230, 128, ${c.glow * 0.72})`);
-        grad.addColorStop(1, 'rgba(255, 224, 102, 0)');
+        grad.addColorStop(0, 'rgba(255, 224, 102, 0.78)');
+        grad.addColorStop(1, 'rgba(255, 210, 72, 0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(0, 0, rHalo, 0, Math.PI * 2);
         ctx.fill();
+      } else if (isSelected) {
+        const pulse = 0.5 + 0.5 * Math.sin(state.idleTime * 5 + i);
+        ctx.beginPath();
+        ctx.arc(0, 0, COLLECTOR_RADIUS + 6 + pulse * 3, 0, Math.PI * 2);
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = `rgba(25, 194, 178, ${0.65 + pulse * 0.3})`;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
 
       ctx.beginPath();
       ctx.arc(1.5, 3, COLLECTOR_RADIUS, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(20, 24, 24, 0.22)';
+      ctx.fillStyle = 'rgba(14, 18, 20, 0.28)';
       ctx.fill();
 
       ctx.beginPath();
       ctx.arc(0, 0, COLLECTOR_RADIUS, 0, Math.PI * 2);
-      ctx.fillStyle = c.lit ? '#29393c' : '#242b2f';
+      ctx.fillStyle = isCompleted ? '#222b26' : isSelected ? '#173033' : '#262e33';
       ctx.fill();
-      ctx.strokeStyle = c.lit ? '#ffe285' : '#9c7739';
-      ctx.lineWidth = c.lit ? 2.8 : 2;
+      ctx.strokeStyle = isCompleted ? '#ffd659' : isSelected ? '#3be0cf' : '#8c6e3b';
+      ctx.lineWidth = isCompleted ? 3.2 : isSelected ? 2.6 : 2;
       ctx.stroke();
 
       const dishGrad = ctx.createRadialGradient(-4, -4, 1.5, 0, 0, COLLECTOR_RADIUS - 6);
-      if (c.lit) {
+      if (isCompleted) {
         dishGrad.addColorStop(0, '#fffce0');
-        dishGrad.addColorStop(0.55, '#ffd466');
+        dishGrad.addColorStop(0.55, '#ffd452');
         dishGrad.addColorStop(1, c.color);
+      } else if (isSelected) {
+        dishGrad.addColorStop(0, '#9bf5ea');
+        dishGrad.addColorStop(0.5, '#2b9e93');
+        dishGrad.addColorStop(1, '#1a4246');
       } else {
         dishGrad.addColorStop(0, '#4c5b63');
-        dishGrad.addColorStop(1, '#1c2428');
+        dishGrad.addColorStop(1, '#1b2226');
       }
       ctx.beginPath();
       ctx.arc(0, 0, COLLECTOR_RADIUS - 6, 0, Math.PI * 2);
@@ -1879,15 +2692,29 @@
 
       ctx.beginPath();
       ctx.arc(0, 0, COLLECTOR_RADIUS - 2.8, -Math.PI / 2, -Math.PI / 2 + (c.charge / 100) * Math.PI * 2);
-      ctx.strokeStyle = c.charge < 30 ? '#e46c49' : c.lit ? '#fff6bd' : '#57c4b7';
+      ctx.strokeStyle = c.charge < 30 ? '#e46c49' : isCompleted ? '#fff6bd' : isSelected ? '#57f0e0' : '#57a8a0';
       ctx.lineWidth = 2.5;
       ctx.stroke();
 
       ctx.font = '700 10.5px Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = c.lit ? '#1c2428' : '#e6dfd0';
+      ctx.fillStyle = isCompleted || isSelected ? '#141d20' : '#e6dfd0';
       ctx.fillText(c.label, 0, 0.5);
+
+      // Completed checkmark badge on top-right rim
+      if (isCompleted) {
+        ctx.beginPath();
+        ctx.arc(15, -15, 7, 0, Math.PI * 2);
+        ctx.fillStyle = '#f5be3b';
+        ctx.fill();
+        ctx.strokeStyle = '#1b2226';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.font = '700 8.5px Consolas, monospace';
+        ctx.fillStyle = '#141d20';
+        ctx.fillText('✓', 15, -14.5);
+      }
 
       ctx.restore();
     }
@@ -1896,17 +2723,32 @@
   function drawMirrors() {
     for (let i = 0; i < state.mirrors.length; i++) {
       const m = state.mirrors[i];
-      const selected = i === state.selectedMirror && state.mode === 'playing';
-      const bounceBoost = m.bounceGlow;
+      const isCompleted = m.state === 'completed';
+      const isSelected = m.state === 'selected';
 
       ctx.save();
       ctx.translate(m.x, m.y);
 
-      if (selected) {
+      // Distinct outer state aura
+      if (isCompleted) {
+        const gHalo = ctx.createRadialGradient(0, 0, 6, 0, 0, MIRROR_HALF_LEN + 11);
+        gHalo.addColorStop(0, 'rgba(255, 224, 102, 0.45)');
+        gHalo.addColorStop(1, 'rgba(255, 210, 72, 0)');
+        ctx.fillStyle = gHalo;
+        ctx.beginPath();
+        ctx.arc(0, 0, MIRROR_HALF_LEN + 11, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, MIRROR_HALF_LEN + 5, 0, Math.PI * 2);
+        ctx.strokeStyle = '#d49522';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else if (isSelected) {
         ctx.beginPath();
         ctx.arc(0, 0, MIRROR_HALF_LEN + 6, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(46, 141, 132, 0.85)';
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = 'rgba(25, 194, 178, 0.92)';
+        ctx.lineWidth = 2;
         ctx.setLineDash([5, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
@@ -1914,8 +2756,8 @@
 
       if (m.pinned) {
         ctx.save();
-        ctx.strokeStyle = '#2e8d84';
-        ctx.fillStyle = 'rgba(46, 141, 132, 0.16)';
+        ctx.strokeStyle = '#1d968a';
+        ctx.fillStyle = 'rgba(25, 194, 178, 0.16)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(0, 0, 14, 0, Math.PI * 2);
@@ -1934,26 +2776,36 @@
       ctx.save();
       ctx.rotate(m.angle);
 
-      ctx.fillStyle = 'rgba(22, 26, 26, 0.25)';
+      ctx.fillStyle = 'rgba(14, 18, 20, 0.3)';
       roundRect(-MIRROR_HALF_LEN + 1.5, -3 + 2.5, MIRROR_HALF_LEN * 2, 9, 3.5);
       ctx.fill();
 
-      ctx.fillStyle = selected ? '#233136' : '#3a2e1d';
+      ctx.fillStyle = isCompleted ? '#3d2c0b' : isSelected ? '#152c30' : '#3a2e1d';
       roundRect(-MIRROR_HALF_LEN, -4.5, MIRROR_HALF_LEN * 2, 9, 3.5);
       ctx.fill();
-      ctx.strokeStyle = m.pinned ? '#57c4b7' : selected ? '#ecc56d' : '#a87d35';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = isCompleted
+        ? '#ffd659'
+        : m.pinned
+          ? '#57e3d4'
+          : isSelected
+            ? '#3be0cf'
+            : '#9e7c44';
+      ctx.lineWidth = isCompleted || isSelected ? 1.8 : 1.3;
       ctx.stroke();
 
       const mirGrad = ctx.createLinearGradient(-MIRROR_HALF_LEN, -3, MIRROR_HALF_LEN, 3);
-      if (bounceBoost > 0.1 || m.hitFlash > 0.1) {
+      if (isCompleted || m.bounceGlow > 0.1 || m.hitFlash > 0.1) {
         mirGrad.addColorStop(0, '#ffe89c');
         mirGrad.addColorStop(0.5, '#ffffff');
-        mirGrad.addColorStop(1, '#ffd260');
+        mirGrad.addColorStop(1, '#ffd258');
+      } else if (isSelected) {
+        mirGrad.addColorStop(0, '#baf2ec');
+        mirGrad.addColorStop(0.5, '#f5fffe');
+        mirGrad.addColorStop(1, '#a3e4dd');
       } else {
-        mirGrad.addColorStop(0, '#c8d6dc');
-        mirGrad.addColorStop(0.5, '#f4f8fa');
-        mirGrad.addColorStop(1, '#b5c8d1');
+        mirGrad.addColorStop(0, '#c0cfd6');
+        mirGrad.addColorStop(0.5, '#edf3f5');
+        mirGrad.addColorStop(1, '#aec2cc');
       }
       ctx.fillStyle = mirGrad;
       roundRect(-MIRROR_HALF_LEN + 2.5, -2.6, MIRROR_HALF_LEN * 2 - 5, 5.2, 2);
@@ -1962,16 +2814,17 @@
 
       ctx.beginPath();
       ctx.arc(0, 0, 7, 0, Math.PI * 2);
-      ctx.fillStyle = m.pinned ? '#2e8d84' : '#242e33';
+      ctx.fillStyle = isCompleted ? '#f5be3b' : m.pinned ? '#1f8c81' : isSelected ? '#19c2b2' : '#242e33';
       ctx.fill();
-      ctx.strokeStyle = selected ? '#ffe082' : '#c4923e';
+      ctx.strokeStyle = isCompleted ? '#4a3204' : isSelected ? '#0e3c3f' : '#c4923e';
       ctx.lineWidth = 1.8;
       ctx.stroke();
 
+      // Label pill reflecting state
       ctx.font = '700 8.5px Consolas, monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = selected ? '#1c6d66' : '#4a3d29';
-      ctx.fillText(m.label, 0, 18);
+      ctx.fillStyle = isCompleted ? '#9c6306' : isSelected ? '#0e756b' : '#4a3d29';
+      ctx.fillText(isCompleted ? `${m.label} ✓` : m.label, 0, 18);
 
       ctx.restore();
     }
@@ -1988,6 +2841,67 @@
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+  }
+
+  function drawTutorialHint() {
+    if (state.mode !== 'playing' || !state.tutorial.hintVisible) return;
+    const m1 = state.mirrors[0];
+    const ca = state.collectors[0];
+    if (!m1) return;
+
+    const pulse = 0.5 + 0.5 * Math.sin(state.idleTime * 5.2);
+    ctx.save();
+
+    // Pulsing high-contrast ring marking the first interaction target (M1)
+    ctx.beginPath();
+    ctx.arc(m1.x, m1.y, MIRROR_HALF_LEN + 9 + pulse * 5, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(25, 194, 178, ${0.55 + pulse * 0.4})`;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Soft dashed target guide pointing toward Collector A
+    if (ca && ca.active) {
+      ctx.save();
+      ctx.setLineDash([4, 5]);
+      ctx.strokeStyle = 'rgba(25, 194, 178, 0.52)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(m1.x, m1.y);
+      ctx.lineTo(ca.x, ca.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Short floating hint pill positioned cleanly above-left of M1 (removed permanently on success)
+    const label = 'ROTATE M1 [D] OR DRAG';
+    const px = m1.x - 10;
+    const py = m1.y - 46;
+    const bw = 148;
+    const bh = 22;
+
+    ctx.fillStyle = 'rgba(21, 31, 36, 0.94)';
+    ctx.strokeStyle = '#57e3d4';
+    ctx.lineWidth = 1.6;
+    roundRect(px - bw / 2, py - bh / 2, bw, bh, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    // Little pointer stem toward M1
+    ctx.beginPath();
+    ctx.moveTo(px + 6, py + bh / 2);
+    ctx.lineTo(px + 10, py + bh / 2 + 7);
+    ctx.lineTo(px + 14, py + bh / 2);
+    ctx.closePath();
+    ctx.fillStyle = '#151f24';
+    ctx.fill();
+
+    ctx.font = '700 9.5px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff9eb';
+    ctx.fillText(label, px, py + 0.5);
+
+    ctx.restore();
   }
 
   function render() {
@@ -2008,6 +2922,7 @@
     drawRays();
     drawCollectors();
     drawMirrors();
+    drawTutorialHint();
     drawSparks();
     ctx.restore();
 
@@ -2020,6 +2935,9 @@
   // ---------------------------------------------------------------------------
   function handlePointerDown(ev) {
     sound.unlock();
+    heldInputs.pointerDown = true;
+    heldInputs.activePointerId = ev.pointerId !== undefined ? ev.pointerId : 0;
+
     const mapped = clientToLogical(ev.clientX, ev.clientY);
     state.pointer.active = true;
     state.pointer.lx = clamp(mapped.x, 0, LOGICAL_W);
@@ -2030,24 +2948,59 @@
     if (state.mode !== 'playing') return;
     const wp = logicalToArena(mapped.x, mapped.y);
 
+    // 1. Direct click on Gravity Lock Pawl Dial -> unified TOGGLE_PIN action
+    if (
+      state.gravityDial &&
+      Math.hypot(mapped.x - state.gravityDial.position.x, mapped.y - state.gravityDial.position.y) <=
+        state.gravityDial.shape.radius + 6
+    ) {
+      dispatchAction('TOGGLE_PIN', {}, 'pointer');
+      return;
+    }
+
+    // 2. Direct click on Travelling Collector (A/B/C) -> unified AIM_AUTO bisect action
+    for (let i = 0; i < state.collectors.length; i++) {
+      const c = state.collectors[i];
+      if (!c.active) continue;
+      if (Math.hypot(wp.x - c.x, wp.y - c.y) <= c.shape.radius + 6) {
+        dispatchAction('AIM_AUTO', { collectorId: c.id }, 'pointer');
+        return;
+      }
+    }
+
+    // 3. Direct click on Mirror Mount (M1-M4) -> unified SELECT_MIRROR action + drag aim
     for (let i = 0; i < state.mirrors.length; i++) {
       const m = state.mirrors[i];
-      if (Math.hypot(wp.x - m.x, wp.y - m.y) <= MIRROR_HALF_LEN + 9) {
-        selectMirror(i);
+      if (Math.hypot(wp.x - m.x, wp.y - m.y) <= m.shape.hitRadius) {
+        dispatchAction('SELECT_MIRROR', { index: i }, 'pointer');
         state.draggingMirror = i;
         state.dragChanged = false;
         return;
       }
     }
 
+    // 4. Direct click on central Momentum Crank Flywheel -> unified CRANK_PULSE action
+    if (
+      state.crankHub &&
+      Math.hypot(wp.x - state.crankHub.position.x, wp.y - state.crankHub.position.y) <=
+        state.crankHub.shape.hitRadius
+    ) {
+      dispatchAction('CRANK_PULSE', {}, 'pointer');
+      return;
+    }
+
+    // 5. Direct click on adjacent empty Lattice Socket -> unified SLIDE action
     const sel = state.mirrors[state.selectedMirror];
     if (sel && !sel.pinned) {
       for (let i = 0; i < LATTICE_NODES.length; i++) {
         const n = LATTICE_NODES[i];
-        if (Math.abs(n.gx - sel.gx) + Math.abs(n.gy - sel.gy) !== 1) continue;
+        const dx = n.gx - sel.gx;
+        const dy = n.gy - sel.gy;
+        if (Math.abs(dx) + Math.abs(dy) !== 1) continue;
         const np = nodeToWorld(n.gx, n.gy);
         if (Math.hypot(wp.x - np.x, wp.y - np.y) <= 18) {
-          slideSelected(n.gx - sel.gx, n.gy - sel.gy);
+          const slideAction = dy === -1 ? 'SLIDE_N' : dy === 1 ? 'SLIDE_S' : dx === -1 ? 'SLIDE_W' : 'SLIDE_E';
+          dispatchAction(slideAction, {}, 'pointer');
           return;
         }
       }
@@ -2064,6 +3017,21 @@
       ui.pointerReadout.textContent = `960×540 · PTR ${Math.round(state.pointer.lx)},${Math.round(state.pointer.ly)}`;
     }
 
+    // Track hover selection state on direct canvas flywheel & gravity dial
+    const wpHover = logicalToArena(mapped.x, mapped.y);
+    if (state.crankHub) {
+      state.crankHub.hovered =
+        mapped.inBounds &&
+        Math.hypot(wpHover.x - state.crankHub.position.x, wpHover.y - state.crankHub.position.y) <=
+          state.crankHub.shape.hitRadius;
+    }
+    if (state.gravityDial) {
+      state.gravityDial.hovered =
+        mapped.inBounds &&
+        Math.hypot(mapped.x - state.gravityDial.position.x, mapped.y - state.gravityDial.position.y) <=
+          state.gravityDial.shape.radius + 6;
+    }
+
     if (state.draggingMirror === null || state.mode !== 'playing') return;
     const m = state.mirrors[state.draggingMirror];
     if (!m) return;
@@ -2076,7 +3044,11 @@
   }
 
   function handlePointerUp() {
+    heldInputs.pointerDown = false;
+    heldInputs.activePointerId = null;
     if (state.draggingMirror !== null && state.dragChanged) {
+      heldInputs.lastAction = 'DRAG_AIM';
+      heldInputs.lastInputSource = 'pointer';
       registerAction(2.0, 5.5, 4.0);
     }
     state.draggingMirror = null;
@@ -2084,7 +3056,14 @@
   }
 
   function handleKeyDown(ev) {
+    // Ignore OS key-repeat so 1 key press === 1 equivalent pointer action
+    if (ev.repeat) return;
+
     const key = ev.key.toLowerCase();
+    heldInputs.keys.add(key);
+    const heldBtn = getHeldButtonForKey(key);
+    if (heldBtn && heldBtn.classList) heldBtn.classList.add('is-held');
+
     if (key === 'm') {
       const muted = sound.toggleMute();
       ui.muteBtn.classList.toggle('muted', muted);
@@ -2104,29 +3083,45 @@
     if (state.mode !== 'playing') return;
 
     if (key === '1' || key === '2' || key === '3' || key === '4') {
-      selectMirror(Number(key) - 1);
+      dispatchAction('SELECT_MIRROR', { index: Number(key) - 1 }, 'keyboard');
     } else if (key === 'tab') {
       ev.preventDefault();
-      selectMirror((state.selectedMirror + 1) % state.mirrors.length);
+      dispatchAction('SELECT_MIRROR', { index: (state.selectedMirror + 1) % state.mirrors.length }, 'keyboard');
     } else if (key === 'a' || key === 'q' || key === 'arrowleft') {
       ev.preventDefault();
-      rotateSelected(-1);
+      dispatchAction('AIM_CCW', {}, 'keyboard');
     } else if (key === 'd' || key === 'e' || key === 'arrowright') {
       ev.preventDefault();
-      rotateSelected(1);
+      dispatchAction('AIM_CW', {}, 'keyboard');
+    } else if (key === 't') {
+      ev.preventDefault();
+      dispatchAction('AIM_AUTO', {}, 'keyboard');
     } else if (key === 'w' || key === 'arrowup') {
       ev.preventDefault();
-      slideSelected(0, -1);
+      dispatchAction('SLIDE_N', {}, 'keyboard');
     } else if (key === 's' || key === 'arrowdown') {
       ev.preventDefault();
-      slideSelected(0, 1);
+      dispatchAction('SLIDE_S', {}, 'keyboard');
+    } else if (key === 'j') {
+      ev.preventDefault();
+      dispatchAction('SLIDE_W', {}, 'keyboard');
+    } else if (key === 'l') {
+      ev.preventDefault();
+      dispatchAction('SLIDE_E', {}, 'keyboard');
     } else if (key === ' ' || key === 'f') {
       ev.preventDefault();
-      togglePinSelected();
+      dispatchAction('TOGGLE_PIN', {}, 'keyboard');
     } else if (key === 'c') {
       ev.preventDefault();
-      crankMomentum();
+      dispatchAction('CRANK_PULSE', {}, 'keyboard');
     }
+  }
+
+  function handleKeyUp(ev) {
+    const key = ev.key.toLowerCase();
+    heldInputs.keys.delete(key);
+    const heldBtn = getHeldButtonForKey(key);
+    if (heldBtn && heldBtn.classList) heldBtn.classList.remove('is-held');
   }
 
   ui.startBtn.addEventListener('click', () => {
@@ -2153,23 +3148,30 @@
     const tab = ui.mirrorTabs[i];
     tab.addEventListener('click', () => {
       sound.unlock();
-      selectMirror(Number(tab.dataset.mirror));
+      dispatchAction('SELECT_MIRROR', { index: Number(tab.dataset.mirror) }, 'pointer');
     });
   }
 
-  ui.rotCCW.addEventListener('click', () => { sound.unlock(); rotateSelected(-1); });
-  ui.rotCW.addEventListener('click', () => { sound.unlock(); rotateSelected(1); });
-  ui.moveLeft.addEventListener('click', () => { sound.unlock(); slideSelected(-1, 0); });
-  ui.moveUp.addEventListener('click', () => { sound.unlock(); slideSelected(0, -1); });
-  ui.moveDown.addEventListener('click', () => { sound.unlock(); slideSelected(0, 1); });
-  ui.moveRight.addEventListener('click', () => { sound.unlock(); slideSelected(1, 0); });
-  ui.pinBtn.addEventListener('click', () => { sound.unlock(); togglePinSelected(); });
-  ui.crankBtn.addEventListener('click', () => { sound.unlock(); crankMomentum(); });
+  ui.rotCCW.addEventListener('click', () => { sound.unlock(); dispatchAction('AIM_CCW', {}, 'pointer'); });
+  ui.rotCW.addEventListener('click', () => { sound.unlock(); dispatchAction('AIM_CW', {}, 'pointer'); });
+  ui.btnAim.addEventListener('click', () => { sound.unlock(); dispatchAction('AIM_AUTO', {}, 'pointer'); });
+  ui.moveLeft.addEventListener('click', () => { sound.unlock(); dispatchAction('SLIDE_W', {}, 'pointer'); });
+  ui.moveUp.addEventListener('click', () => { sound.unlock(); dispatchAction('SLIDE_N', {}, 'pointer'); });
+  ui.moveDown.addEventListener('click', () => { sound.unlock(); dispatchAction('SLIDE_S', {}, 'pointer'); });
+  ui.moveRight.addEventListener('click', () => { sound.unlock(); dispatchAction('SLIDE_E', {}, 'pointer'); });
+  ui.pinBtn.addEventListener('click', () => { sound.unlock(); dispatchAction('TOGGLE_PIN', {}, 'pointer'); });
+  ui.crankBtn.addEventListener('click', () => { sound.unlock(); dispatchAction('CRANK_PULSE', {}, 'pointer'); });
 
   canvas.addEventListener('pointerdown', handlePointerDown);
   window.addEventListener('pointermove', handlePointerMove);
   window.addEventListener('pointerup', handlePointerUp);
+  window.addEventListener('pointercancel', clearHeldInputs);
   window.addEventListener('keydown', handleKeyDown);
+  window.addEventListener('keyup', handleKeyUp);
+  window.addEventListener('blur', clearHeldInputs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearHeldInputs();
+  });
   window.addEventListener('resize', fitCanvasToWindow);
 
   // ---------------------------------------------------------------------------
