@@ -307,6 +307,8 @@
     momentum: 72,
     flywheelAngle: 0,
     flywheelVel: 1.5,
+    crankDrivePhase: 0,
+    crankCooldown: 0,
     wind: 0.62,
     windKind: 'steady',
     stallTimer: 0,
@@ -819,6 +821,8 @@
     state.momentum = OPENING_ARRANGEMENT.crankHub.momentum;
     state.flywheelAngle = OPENING_ARRANGEMENT.crankHub.flywheelAngle;
     state.flywheelVel = OPENING_ARRANGEMENT.crankHub.flywheelVel;
+    state.crankDrivePhase = 0;
+    state.crankCooldown = 0;
     state.wind = OPENING_ARRANGEMENT.wind;
     state.windKind = 'steady';
     state.stallTimer = 0;
@@ -1318,10 +1322,15 @@
 
   function crankMomentum() {
     if (state.mode !== 'playing') return;
+    if (state.crankCooldown > 0) {
+      showToast('CRANK RATCHET RECOVERING', '', 0.9);
+      return;
+    }
+    state.crankCooldown = 0.35;
     const boost = state.windKind === 'gust' ? 32 : state.windKind === 'lull' ? 20 : 26;
     state.momentum = clamp(state.momentum + boost, 0, 100);
     state.stallTimer = 0;
-    state.flywheelVel += 6.5;
+    state.flywheelVel = Math.min(state.flywheelVel + 4.5, 9.5);
     if (state.crankHub) state.crankHub.pulseFlash = 1;
     state.screenShake = Math.max(state.screenShake, 2.5);
     sound.playCrank();
@@ -1457,7 +1466,7 @@
   // Simulation Update
   // ---------------------------------------------------------------------------
   function updateCollectors(dt) {
-    const t = state.mode === 'title' ? state.idleTime : state.elapsed;
+    const t = state.mode === 'title' ? state.idleTime : state.crankDrivePhase;
     let activeCount = 0;
     let litCount = 0;
 
@@ -1559,6 +1568,7 @@
 
     if (state.mode === 'playing') {
       state.elapsed += dt;
+      state.crankCooldown = Math.max(0, state.crankCooldown - dt);
       if (state.tutorial.hazardsActive) {
         const activeDayTime = Math.max(0, state.elapsed - (state.tutorial.completedAt || 0));
         state.dayProgress = clamp(activeDayTime / DAY_DURATION, 0, 1);
@@ -1570,8 +1580,10 @@
           }
         }
 
+        // Mechanical friction / momentum loss + wind drive
+        const frictionLoss = -2.4;
         const windDelta =
-          state.windKind === 'gust' ? 11.5 : state.windKind === 'lull' ? -9.2 : 1.4;
+          (state.windKind === 'gust' ? 11.5 : state.windKind === 'lull' ? -9.2 : 1.4) + frictionLoss;
         state.momentum = clamp(state.momentum + windDelta * dt, 0, 100);
 
         if (state.momentum <= 0.1 && state.stallTimer <= 0) {
@@ -1592,9 +1604,12 @@
       state.momentum = 68 + Math.sin(state.idleTime * 0.6) * 12;
     }
 
-    const targetVel = state.stallTimer > 0 ? 0.15 : 0.45 + (state.momentum / 100) * 2.8 + state.wind * 1.6;
+    const targetVel = state.stallTimer > 0 || state.momentum <= 0.5 ? 0.0 : 0.45 + (state.momentum / 100) * 2.8 + state.wind * 1.6;
     state.flywheelVel = lerp(state.flywheelVel, targetVel, Math.min(1, dt * 3));
     state.flywheelAngle += state.flywheelVel * dt;
+    if (state.momentum > 0.5 && state.stallTimer <= 0) {
+      state.crankDrivePhase += state.flywheelVel * dt * 0.45;
+    }
 
     if (state.crankHub) {
       state.crankHub.pulseFlash = Math.max(0, state.crankHub.pulseFlash - dt * 2.8);
