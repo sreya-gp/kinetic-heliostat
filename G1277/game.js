@@ -1123,6 +1123,27 @@
     return null;
   }
 
+  function collectorCollisionAt(wx, wy) {
+    for (let i = 0; i < state.collectors.length; i++) {
+      const c = state.collectors[i];
+      if (!c.active) continue;
+      if (Math.hypot(wx - c.x, wy - c.y) < MIRROR_HALF_LEN + COLLECTOR_RADIUS - 4) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  function canOccupyNode(gx, gy, ignoreId = -1) {
+    if (!hasNode(gx, gy)) return { ok: false, reason: 'RAIL STOP REACHED' };
+    if (mirrorAt(gx, gy, ignoreId)) return { ok: false, reason: 'CARRIAGE BLOCKED BY MOUNT' };
+    const pos = nodeToWorld(gx, gy);
+    if (collectorCollisionAt(pos.x, pos.y)) {
+      return { ok: false, reason: 'BLOCKED BY MOVING COLLECTOR' };
+    }
+    return { ok: true, reason: '' };
+  }
+
   function applyGravityShift() {
     state.gravityIdx = (state.gravityIdx + 1) % 4;
     state.gravityShifts += 1;
@@ -1146,7 +1167,7 @@
       if (m.pinned) continue;
       const nx = m.gx + dir.gx;
       const ny = m.gy + dir.gy;
-      if (hasNode(nx, ny) && !mirrorAt(nx, ny, m.id)) {
+      if (canOccupyNode(nx, ny, m.id).ok) {
         m.gx = nx;
         m.gy = ny;
         m.recoil = 1;
@@ -1275,13 +1296,9 @@
     }
     const nx = m.gx + dx;
     const ny = m.gy + dy;
-    if (!hasNode(nx, ny)) {
-      showToast('RAIL STOP REACHED', '', 1.0);
-      sound.playTick(240, 0.03);
-      return;
-    }
-    if (mirrorAt(nx, ny, m.id)) {
-      showToast('CARRIAGE BLOCKED BY MOUNT', '', 1.1);
+    const check = canOccupyNode(nx, ny, m.id);
+    if (!check.ok) {
+      showToast(check.reason, '', 1.1);
       sound.playTick(220, 0.03);
       return;
     }
