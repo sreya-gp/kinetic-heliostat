@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G1277 — Kinetic Heliostat</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d262b'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23e2b25c' stroke-width='3'/%3E%3Cline x1='14' y1='42' x2='50' y2='22' stroke='%23f7d88b' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%234fb3a9'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Reserved Top Status & Retry Strip -->
+    <header class="hud-top" aria-label="Game status">
+      <div class="hud-brand">
+        <span class="hud-code">G1277</span>
+        <div class="hud-title-group">
+          <h1 class="hud-title">Kinetic Heliostat</h1>
+          <span class="hud-step">STEP 02 · 960×540 CANVAS</span>
+        </div>
+      </div>
+
+      <div class="hud-meters">
+        <div class="meter-card" title="Progress from Dawn to Dusk">
+          <div class="meter-head">
+            <span class="meter-label">DAYLIGHT</span>
+            <span id="day-phase-label" class="meter-value">DAWN 0%</span>
+          </div>
+          <div class="meter-track">
+            <div id="day-bar" class="meter-fill meter-fill-sun" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="meter-card" title="Collector illumination integrity">
+          <div class="meter-head">
+            <span class="meter-label">ARRAY</span>
+            <span id="stability-label" class="meter-value">100%</span>
+          </div>
+          <div class="meter-track">
+            <div id="stability-bar" class="meter-fill meter-fill-array" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <div class="meter-card" title="Flywheel wind momentum">
+          <div class="meter-head">
+            <span class="meter-label">MOMENTUM</span>
+            <span id="momentum-label" class="meter-value">72%</span>
+          </div>
+          <div class="meter-track">
+            <div id="momentum-bar" class="meter-fill meter-fill-wind" style="width: 72%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="stat-pill" title="Score and active beam multiplier">
+          <span class="stat-k">SOLAR</span>
+          <span id="score-value" class="stat-v">0</span>
+          <span id="chain-badge" class="chain-badge hidden">x2</span>
+        </div>
+
+        <div class="stat-pill gravity-pill" title="Gravity rotates 90 degrees clockwise after every 5th action">
+          <div class="gravity-top">
+            <span class="stat-k">GRAVITY</span>
+            <span id="gravity-dir" class="stat-v-sm">↓ S</span>
+          </div>
+          <div id="action-pips" class="action-pips" aria-label="Actions until gravity shift">
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+          </div>
+        </div>
+
+        <div class="icon-actions">
+          <button id="mute-btn" class="icon-btn" type="button" title="Toggle sound (M)" aria-label="Toggle sound">♪</button>
+          <button id="reset-hud-btn" class="retry-chip" type="button" title="Retry run (R)" aria-label="Retry run">↺ RETRY</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Dedicated Playfield Stage Fitting Logical 960×540 Canvas -->
+    <main id="canvas-stage" class="canvas-stage" aria-label="Playfield">
+      <div id="canvas-frame" class="canvas-frame">
+        <canvas id="game-canvas" width="960" height="540" aria-label="Kinetic Heliostat 960 by 540 playfield"></canvas>
+        <div id="toast-banner" class="toast-banner" aria-live="polite"></div>
+
+        <!-- Start Overlay scoped inside playfield frame -->
+        <section id="start-overlay" class="overlay" aria-label="Start screen">
+          <div class="panel-card">
+            <div class="panel-kicker">G1277 · STEP 02 · LOGICAL 960×540</div>
+            <h2 class="panel-title">Kinetic Heliostat</h2>
+            <p class="panel-subtitle">
+              Track sun-mirror mounts across a wind-driven brass sculpture to keep moving collectors illuminated all day while gravity shifts 90° clockwise every fifth action.
+            </p>
+
+            <div class="rule-grid">
+              <div class="rule-item">
+                <span class="rule-icon">◈</span>
+                <div>
+                  <strong>Sun-Mirror Mounts</strong>
+                  <p>Pick <kbd>1–4</kbd> or click a mount. <kbd>A/D</kbd> or drag to rotate, <kbd>Arrows</kbd> or click rail nodes to slide.</p>
+                </div>
+              </div>
+              <div class="rule-item">
+                <span class="rule-icon">⟳</span>
+                <div>
+                  <strong>90° Gravity Shift</strong>
+                  <p>Every <strong>5th action</strong> rotates gravity clockwise. Unpinned mounts slide; <kbd>Space</kbd> clamps up to 2.</p>
+                </div>
+              </div>
+              <div class="rule-item">
+                <span class="rule-icon">≋</span>
+                <div>
+                  <strong>Avoid Gust Lulls</strong>
+                  <p>Watch the right wind forecast. Act in gusts to build momentum; coast or hit <kbd>C</kbd> Crank before a lull stalls.</p>
+                </div>
+              </div>
+            </div>
+
+            <button id="start-btn" class="primary-btn" type="button">
+              <span>START HELIOSTAT</span>
+              <span class="btn-arrow">→</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- End Overlay scoped inside playfield frame -->
+        <section id="end-overlay" class="overlay hidden" aria-label="Results screen">
+          <div class="panel-card">
+            <div id="end-kicker" class="panel-kicker">SOLAR LOG</div>
+            <h2 id="end-title" class="panel-title">Day Complete</h2>
+            <p id="end-subtitle" class="panel-subtitle">The kinetic array stayed illuminated through dusk.</p>
+
+            <div class="results-grid">
+              <div class="result-box">
+                <span class="result-k">SOLAR SCORE</span>
+                <span id="res-score" class="result-v">0</span>
+              </div>
+              <div class="result-box">
+                <span class="result-k">DAYLIGHT</span>
+                <span id="res-day" class="result-v">100%</span>
+              </div>
+              <div class="result-box">
+                <span class="result-k">GRAVITY SHIFTS</span>
+                <span id="res-shifts" class="result-v">0</span>
+              </div>
+              <div class="result-box">
+                <span class="result-k">MAX CHAIN</span>
+                <span id="res-chain" class="result-v">x1</span>
+              </div>
+              <div class="result-box">
+                <span class="result-k">LULL STALLS</span>
+                <span id="res-stalls" class="result-v">0</span>
+              </div>
+              <div class="result-box">
+                <span class="result-k">COLLECTOR HIT%</span>
+                <span id="res-uptime" class="result-v">0%</span>
+              </div>
+            </div>
+
+            <button id="restart-btn" class="primary-btn" type="button">
+              <span>RETRY RUN</span>
+              <span class="btn-arrow">↺</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Reserved Bottom Controls & Instructions Strip -->
+    <footer id="hud-bottom" class="hud-bottom" aria-label="Heliostat controls and instructions">
+      <div class="controls-row">
+        <div class="dock-group mirror-selector">
+          <span class="dock-caption">MOUNT</span>
+          <div class="mirror-tabs" role="group" aria-label="Select mirror mount">
+            <button class="tab-btn active" type="button" data-mirror="0">M1</button>
+            <button class="tab-btn" type="button" data-mirror="1">M2</button>
+            <button class="tab-btn" type="button" data-mirror="2">M3</button>
+            <button class="tab-btn" type="button" data-mirror="3">M4</button>
+          </div>
+          <span id="selected-info" class="selected-info">45°</span>
+        </div>
+
+        <div class="dock-divider"></div>
+
+        <div class="dock-group">
+          <span class="dock-caption">ANGLE</span>
+          <button id="btn-rot-ccw" class="ctrl-btn" type="button" title="Rotate CCW (Q / A / Left)">↺ <kbd>A</kbd></button>
+          <button id="btn-rot-cw" class="ctrl-btn" type="button" title="Rotate CW (E / D / Right)">↻ <kbd>D</kbd></button>
+        </div>
+
+        <div class="dock-divider"></div>
+
+        <div class="dock-group">
+          <span class="dock-caption">SLIDE</span>
+          <div class="dpad">
+            <button id="btn-move-left" class="ctrl-btn ctrl-sm" type="button" title="Slide West">←</button>
+            <button id="btn-move-up" class="ctrl-btn ctrl-sm" type="button" title="Slide North (W / Up)">↑</button>
+            <button id="btn-move-down" class="ctrl-btn ctrl-sm" type="button" title="Slide South (S / Down)">↓</button>
+            <button id="btn-move-right" class="ctrl-btn ctrl-sm" type="button" title="Slide East">→</button>
+          </div>
+        </div>
+
+        <div class="dock-divider"></div>
+
+        <div class="dock-group">
+          <button id="btn-pin" class="ctrl-btn ctrl-accent" type="button" title="Lock/unlock mirror against gravity shift (Space / F)">
+            <span>PIN</span> <kbd>SPACE</kbd>
+          </button>
+          <button id="btn-crank" class="ctrl-btn ctrl-wind" type="button" title="Pulse wind flywheel momentum (C)">
+            <span>CRANK</span> <kbd>C</kbd>
+          </button>
+        </div>
+      </div>
+
+      <div class="instructions-bar" aria-label="Play instructions">
+        <span class="inst-copy">
+          <strong>INSTRUCTIONS:</strong> Keep moving collectors lit dawn → dusk · Gravity shifts <strong>90° CW</strong> every <strong>5th action</strong> · Avoid stalling gust lulls · Press <kbd>R</kbd> or <strong>RETRY</strong> anytime
+        </span>
+        <span id="pointer-readout" class="pointer-readout" title="Pointer mapped through canvas bounding rectangle to 960×540 logical coords">
+          960×540 · PTR —
+        </span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
